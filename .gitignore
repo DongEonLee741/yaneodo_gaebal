@@ -1,0 +1,16 @@
+__pycache__/
+*.pyc
+*.part
+시험실행기록.jsonl
+증거/
+강제장치표.csv
+거짓보고시험결과.jsonl
+검증계획.csv
+어긋남기록.jsonl
+작업장부.csv
+추적표.csv
+사용자확인안내.md
+강제지침.md
+오류기록.jsonl
+오류기록-*.jsonl
+사실장부.jsonl
