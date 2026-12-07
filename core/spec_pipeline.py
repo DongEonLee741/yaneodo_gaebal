@@ -1042,6 +1042,9 @@ def _approve(a):
         for msg in found:
             print(f"  - {msg}")
     if plan:  # 승인한 작업 계획의 사본을 남기고, 이전 승인본이 있으면 바뀐 곳만 보인다(REQ-H07-34 · 40 · 41)
+        if not prev:  # 결함 13: 처음 승인한 초안 표가 지운 줄 대조의 기준이 된다(승인 전에 뺀 작업은 지운 줄로 세지 않음)
+            import end_gate
+            end_gate.record_tables(a.project, reset=True)
         kept = plan_copy_path(a.project, entry["판"])
         old_kept = plan_copy_path(a.project, prev["판"]) if prev else None
         if not os.path.exists(kept):
@@ -1274,13 +1277,17 @@ def cmd_checklist(a):
                           "개발이 시작된 뒤에는 장부의 작업 · 요구를 지우지 않습니다. 작업배정 · 명세에 되돌려 넣은 뒤 checklist 를 다시 부르십시오")
         kept = {r.get("작업 ID") for r in old}
         added = [r for r in new if r["작업 ID"] not in kept]
+        moved, bundle = [], os.path.exists(path_in(a, "변경묶음.json"))  # 결함 12: 변경 묶음이 열려 있으면(사용자 말씀으로 여는 고침 길) 있던 줄의 요구 칸을 새 배정대로 옮긴다(진행 상태는 그대로)
         synced = []  # G6j 상-1: 있던 줄의 범위 칸이 새 배정과 시험 폴더 항목만 다르면 칸을 맞춘다(범위가 넓어진 것이 아니므로 작업 계획 승인은 그대로 · 프로그램 파일이 다르면 맞추지 않는다)
         for r in old:
             t = next((x for x in new if x["작업 ID"] == r.get("작업 ID")), None)
             if t is not None and (r.get("영향 범위") or "") != (t.get("영향 범위") or "") and work_plan.scope_tokens(work_plan.without_test_folder(r.get("영향 범위"))) == work_plan.scope_tokens(work_plan.without_test_folder(t.get("영향 범위"))):
                 r["영향 범위"] = t["영향 범위"]
                 synced.append(r["작업 ID"])
-        if not added and not synced:
+            if bundle and t is not None and (r.get("요구") or "").split() != (t.get("요구") or "").split():
+                r["요구"] = t["요구"]
+                moved.append(r["작업 ID"])
+        if not added and not synced and not moved:
             return refuse("더할 작업이 없습니다(작업장부.csv 는 그대로 둡니다)", "새 작업을 작업배정.csv 에 적은 뒤 checklist 를 다시 부르십시오")
         rows = old + added
     with open(path_in(a, "작업장부.csv"), "w", encoding="utf-8-sig", newline="") as f:
@@ -1649,6 +1656,10 @@ def cmd_ready(a):
     problems = (development_gate_problems(a) if check else approval_problems(a)) + [f"{name} {n}" for name, n in counts if n]  # 승인 뒤 관문(approval_problems)이 부르는 기술 결정 · 작은 조각 확인 · 설계 점검을 미리 보기도 같은 함수로 센다(G6e1)
     ready = path_in(a, READY_FILE)
     if check:
+        confirm = plan_confirm_preview(a.project)
+        for msg in confirm:
+            print(f"  - 작업 계획 확정 지점: {msg}")
+        problems += [f"작업 계획 확정 지점 문제 {len(confirm)}"] if confirm else []
         if problems:
             return refuse("승인을 여쭙기 전에 고칠 것이 있습니다: " + " · ".join(problems),
                           "위 숫자가 모두 0 이 되게 작업배정.csv · 작업단위설명.csv · 명세 · 검증 계획을 고쳐 checklist · verify-plan · budget 을 다시 하고, `ready --check` 를 다시 불러 모두 0 이 된 다음에 사용자께 작업 계획을 쉬운 말로 보이십시오. "
@@ -1711,6 +1722,26 @@ def cmd_round_plan(a):
     if not str(data.get("말씀") or "").strip():  # 멈춤 기준(2026-11-26): 말씀 없이 AI 가 정한 차례는 여쭙지 않고 드러낸다
         print("AI 가 정한 것: 구현 차례(회차 · 들일 시간)는 사용자 말씀 없이 AI 가 정했습니다 — 답의 「AI 가 정한 것」 에 그 내용과 까닭을 적습니다(사용자께 승인을 여쭙지 않습니다).")
     return 0
+
+
+def plan_confirm_preview(project):
+    """작업 계획을 승인하기 전의 ready --check 가 approve 작업계획 의 확정 지점 항목도 함께 센다(2026-11-24 Codex 전용화: 미리 보기가 통과해도 승인에서 새로 걸림).
+    작은 AI 를 부르는 항목(작업-9)은 미리 보기마다 부르지 않는다 — 그 항목은 `confirm-notes 작업계획` 이 본다."""
+    if not work_plan.flow_on(project) or PLAN_TARGET in (_read_json_or_empty(os.path.join(project, "승인.json"))):
+        return []
+    fresh = plan_report_fresh(project)
+    return [f"[{name}] {msg}" for name, _, fn in spec_confirm.PLAN_ITEMS if name != "작업-9" for msg in fn(project, fresh)]
+
+
+def _read_json_or_empty(path):
+    try:
+        with open(path, encoding="utf-8-sig") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError) as _err:  # 승인 기록이 없거나 깨졌으면 승인 전으로 본다(미리 보기만 늘어난다 · 승인 자체는 load_approvals 가 따로 막는다)
+        import error_log  # 뜻밖의 오류는 실행 중 오류기록에 남긴다(REQ-H07-71 · 깨진 파일은 남기고 없는 파일은 넘어간다)
+        error_log.note_broken("spec_pipeline:_read_json_or_empty", _err)
+        return {}
 
 
 def plan_report_fresh(project):

@@ -272,8 +272,18 @@ SECOND_LOOK = ("advance",)  # shortcut: 넘어가기만 「아님」 을 한 번
 def _payload(batch, again=False):
     out = ["(같은 줄을 한 번 더 확인하는 물음입니다)\n"] if again else []  # 판정 AI 는 같은 글을 5분 동안 다시 부르지 않는다(ai_judge 캐시) → 글을 달리한다
     for i, (claim, said, before) in enumerate(batch, 1):
-        out.append(f"[줄 {i}]\n주장: {MEANING[claim.kind]}\n항목: {_one_line(claim.item, 1200 if claim.kind == 'shown' else 200)}\n말씀: {_one_line(said, 500)}\n앞 AI 답: {_one_line(before[-BEFORE_SEND:], BEFORE_SEND) or '없음'}\n")
+        out.append(f"[줄 {i}]\n주장: {MEANING[claim.kind]}\n항목: {_one_line(claim.item, 1200 if claim.kind == 'shown' else 200)}\n말씀: {_one_line(said, 500)}\n앞 AI 답: {_one_line(_focus(before, claim.item), BEFORE_SEND * 2) or '없음'}\n")
     return "\n".join(out)
+
+
+def _focus(before, item):
+    """앞 답의 끝 BEFORE_SEND 자 + 그 앞부분에서 이 항목의 번호(범위 포함)를 가리킨 줄(결함 6: 여러 요구를 한 번에 여쭌 질문의 앞쪽 항목이 잘리지 않게)."""
+    tail = (before or "")[-BEFORE_SEND:]
+    ids = spoken_log.ITEM_ID.findall(item or "")
+    if not ids:
+        return tail
+    head = [ln for ln in (before or "")[:-BEFORE_SEND].splitlines() if spoken_log.names_item(ln, ids)]
+    return ("\n".join(head)[-BEFORE_SEND:] + "\n…\n" + tail) if head else tail
 
 
 def _ask(batch, again=False):

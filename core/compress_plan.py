@@ -205,7 +205,8 @@ def problems(project, reqs):
     changed = [r.get("id") for r in reqs if before.get(r.get("id")) != r.get("문장")]
     if changed or set(before) - set(ids):
         out.append(f"요구 문장이 압축 전과 글자까지 같지 않습니다: {' · '.join(changed + sorted(set(before) - set(ids)))} (요구 문장은 바꾸지 않습니다 · 문장을 바꿀 일이면 명세를 다시 승인받고 요구압축.json 을 새로 만듭니다)")
-    kept = approved_sentences(project)  # REQ-H07-162: 요구압축.json 의 문장 칸과 지금 기계용 명세를 둘 다 손으로 맞춰 고쳐도, 사용자가 승인한 판의 사본과는 어긋난다
+    # 변경 묶음을 연 동안은 승인 사본과 견주지 않는다: 묶음에서 문장을 바꾸면 지금 명세와 승인 사본이 함께 맞을 수 없다(2026-12-07 손글씨 풀이 막다른 길) · show 가 문장 칸을 코드로 옮겨 적고 approve 가 새 승인 사본을 남긴다
+    kept = None if os.path.exists(os.path.join(project, "변경묶음.json")) else approved_sentences(project)  # REQ-H07-162: 요구압축.json 의 문장 칸과 지금 기계용 명세를 둘 다 손으로 맞춰 고쳐도, 사용자가 승인한 판의 사본과는 어긋난다
     if kept is not None:
         moved = [rid for rid, text in before.items() if rid in kept and kept[rid] != text]
         if moved:

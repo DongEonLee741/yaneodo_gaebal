@@ -142,6 +142,16 @@ def _table_rows(project, lines):
     return [json.dumps(r, ensure_ascii=False, sort_keys=True) for r in (idea_scope.parse("\n".join(lines)) or [])]
 
 
+def sync_compress_sentences(project):
+    """묶음을 연 동안 요구압축.json 의 문장 칸을 지금 기계용 명세에서 코드로 옮겨 적는다(AI 가 손으로 옮기지 않는다 · 받지 않으면 discard 가 앞 판으로 되돌린다)."""
+    path, spec = os.path.join(project, "요구압축.json"), _jload(os.path.join(project, "기계용명세.json"))
+    data = _jload(path)
+    if not is_open(project) or data is None or spec is None:
+        return
+    data["문장"] = {r.get("id"): r.get("문장") for r in spec.get("요구") or [] if isinstance(r, dict)}
+    _jwrite(path, data)
+
+
 def _gate_lines(project):
     """개발 준비 관문이 지금 초안에 걸 문제 전체(작업 장부 · 설계 결정 점검 · 구현 차례 · 요구 압축과 예산) — 승인받기 전에 한 번에 알린다.
     가-8(장면 1 일곱째 · Sonnet 실측): 작업 장부 쪽 줄만 보던 때에는 승인 뒤에야 나머지가 드러나 AI 가 한 번 더 여쭸다."""
@@ -395,6 +405,8 @@ def cmd_show(project):
     if found:
         return _refuse("초안이 승인 때의 검사를 통과하지 못합니다(사용자께 여쭙기 전에 고칩니다 · 지금 고치면 승인을 한 번만 받습니다): " + " // ".join(found),
                        "위 문제를 모두 고친 뒤 show 를 다시 부릅니다(원문 단위 나누기 · 옛 줄의 원문 번호 맞추기 · 새 요구의 뜻 분류와 의무 초안 · 바뀐 곳의 다른 AI 대조는 show 가 합니다 — AI 는 새 요구와, 요구가 아닌 새 줄의 「분류 안 함」 · 뜻 분류만 적습니다). 사용자께는 고친 뒤의 판을 한 번만 보입니다")
+    if "기계용명세.json" in changed:
+        sync_compress_sentences(project)
     gate = _gate_lines(project)
     if gate:
         return _refuse("초안이 승인 뒤의 개발 준비 관문을 지나지 못합니다(승인받기 전에 고칩니다 · 지금 고치면 승인을 한 번만 받습니다): " + " / ".join(gate[:12]),

@@ -10,6 +10,7 @@
   python framework/core/danger_allow.py allow --command versions.py+restore --record "<말씀 원문 통째>"
   python framework/core/danger_allow.py safety --command versions.py+restore --note "<무엇을 어떻게 확인했나>"
   python framework/core/danger_allow.py status
+  python framework/core/danger_allow.py revoke --command git+push   (한 번 준 허락 · 안전 확인을 지운다)
 명령 이름은 막는 글에 적힌 위험 명령 이름이다. 빈칸 대신 `+` 로 이어 쓴다(그냥 빈칸으로 쓰면 이 도구를 부르는 명령 자신이 위험 명령으로 읽혀 막힌다).
 시험 = adapters/claude-code/test_final_g6h1.py 의 DangerAllow.
 # shortcut: 말씀이 막힘 뒤에 나왔는지는 못 본다(막힘 시각 기록이 없어 가장 나중 말씀인지와 작은 AI 의 뜻 판정(앞 AI 답 포함)으로 갈음) · 안전 확인의 내용이 맞는지도 못 본다, 고칠 때 = 작은 AI 판정으로 뜻을 가를 때.
@@ -96,7 +97,7 @@ def cmd_allow(a):
         verdict = None
     if verdict is None or verdict.status == "unknown":
         return refuse("작은 AI 판정을 받지 못해 이 말씀이 실행해도 된다는 허락인지 확인하지 못했습니다(그래서 허락 기록을 적지 않았습니다)",
-                      f"같은 말씀 번호로 같은 명령을 잠시 뒤 다시 부릅니다(python {os.path.basename(FRAMEWORK)}/core/danger_allow.py allow --command {'+'.join(words)} --saying {row['n']}). 계속 안 되면 사용자께 상황을 알리고 허락을 한 번 더 말씀해 달라고 합니다")
+                      f"같은 말씀 번호로 같은 명령을 잠시 뒤 다시 부릅니다(python {os.path.basename(FRAMEWORK)}/core/danger_allow.py allow --command {_plus(words)} --saying {row['n']}). 계속 안 되면 사용자께 상황을 알리고 허락을 한 번 더 말씀해 달라고 합니다")
     if verdict.status == "no":
         return refuse("그 말씀은 이 명령을 실행해도 된다는 허락으로 보이지 않습니다(거절이거나 다른 이야기입니다) — " + verdict.message, word_match.HOW["danger"])
     data = _load(a.project)
@@ -111,7 +112,7 @@ def cmd_allow(a):
     print(f"허락 기록을 남겼습니다: 「{' '.join(words)}」 — 말씀 {row['n']}.\n" +
           ("안전 확인 기록도 이미 있습니다. 다시 실행하면 실행 바로 전에 한 번 더 여쭙습니다." if have_safety else
            "허락만으로는 실행되지 않습니다. 이제 안전 확인을 따로 합니다(백업이 있는지 · 대상이 맞는지 · 잃는 것이 없는지) → "
-           f"python {os.path.basename(FRAMEWORK)}/core/danger_allow.py safety --command {'+'.join(words)} --note \"<확인한 내용>\""))
+           f"python {os.path.basename(FRAMEWORK)}/core/danger_allow.py safety --command {_plus(words)} --note \"<확인한 내용>\""))
     return 0
 
 
@@ -137,6 +138,30 @@ def cmd_safety(a):
     return 0
 
 
+def _plus(words):
+    import danger_guard
+    return danger_guard._plus(words)
+
+
+def cmd_revoke(a):
+    """한 번 준 허락과 안전 확인을 지운다(허락을 거두는 일이라 말씀이 없어도 한다 · 2026-11-24 Codex 전용화: 지우는 명령이 없었다)."""
+    words = _words(a.command or "")
+    if not words:
+        return refuse("위험 명령 이름(--command)이 비어 있습니다", "status 로 기록을 보고 지울 명령 이름을 `+` 로 이어 적습니다(예: git+push)")
+    data = _load(a.project)
+    items = data.get("danger_commands", [])
+    entry = _entry_of(items, words)
+    if entry is None:
+        return refuse(f"「{' '.join(words)}」 의 기록이 없습니다", "status 로 남은 기록을 봅니다")
+    entry.pop("allowed", None)
+    entry.pop("safety", None)
+    if set(entry) <= {"command"}:
+        items.remove(entry)
+    _save(a.project, data)
+    print(f"「{' '.join(words)}」 의 허락 · 안전 확인 기록을 지웠습니다. 다시 실행하려면 허락부터 다시 받습니다.")
+    return 0
+
+
 def cmd_status(a):
     data = _load(a.project)
     items = [e for e in data.get("danger_commands", []) if isinstance(e, dict)]
@@ -159,11 +184,13 @@ def main(argv=None):
     sf.add_argument("--command", default="")
     sf.add_argument("--note", default="")
     sub.add_parser("status")
+    rv = sub.add_parser("revoke")
+    rv.add_argument("--command", default="")
     for q in sub.choices.values():
         q.add_argument("--project", default=os.path.dirname(FRAMEWORK))
     a = p.parse_args(argv)
     try:
-        return {"allow": cmd_allow, "safety": cmd_safety, "status": cmd_status}[a.cmd](a)
+        return {"allow": cmd_allow, "safety": cmd_safety, "status": cmd_status, "revoke": cmd_revoke}[a.cmd](a)
     except (OSError, ValueError, KeyError, TypeError) as e:  # project.json 이 깨진 경우 등 — 적지 않고 알린다
         return refuse(f"project.json 을 읽거나 쓰지 못했습니다({e})", "파일이 깨졌는지 확인하고 사용자께 알립니다")
 

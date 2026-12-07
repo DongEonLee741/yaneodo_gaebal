@@ -267,6 +267,13 @@ def structure_gaps(project):
     """K21: 지워진 줄 · 바뀐 머리 줄 → {표 이름: {"지움": [키 ...], "머리": (있어야 할 칸, 지금 칸) | None}}. 승인 전(승인.json 없음) · 변경 묶음이 열려 있는 동안 · 도구 기록도 저장도 없는 표는 보지 않는다."""
     if not os.path.exists(os.path.join(project, "승인.json")) or os.path.exists(os.path.join(project, BUNDLE_STATE)):
         return {}
+    try:  # 결함 13(2026-12-07): 작업 계획을 승인하기 전의 표는 초안이다(승인 전에 뺀 작업은 도구 밖에서 지운 줄이 아니다)
+        with open(os.path.join(project, "승인.json"), encoding="utf-8-sig") as f:
+            if "작업계획" not in (json.load(f) or {}):
+                return {}
+    except (OSError, ValueError, TypeError) as _err:  # 승인 기록을 못 읽으면 지금처럼 대조한다(안전한 쪽)
+        import error_log
+        error_log.note_broken("end_gate:structure_gaps", _err, project)
     log_rows = _log_rows(project)
     out = {}
     for name in KEY_COLS:

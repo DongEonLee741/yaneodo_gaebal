@@ -427,7 +427,7 @@ FW_NAME = os.path.basename(os.path.dirname(os.path.dirname(os.path.abspath(__fil
 
 def _plus(words):
     """허락 기록 도구에 줄 명령 이름: 낱말을 `+` 로 잇는다(빈칸으로 쓰면 도구를 부르는 명령 자신이 위험 명령으로 읽혀 막힌다)."""
-    return "+".join(words)
+    return "+".join(words) + ("+" if len(words) == 1 else "")  # 한 낱말(scp)이면 끝에 + 를 붙인다 — 붙이지 않으면 도구를 부르는 명령 글에 그 낱말이 그대로 남아 또 막힌다(2026-12-07 손글씨 풀이)
 
 
 def _window(matched, found, released=None):

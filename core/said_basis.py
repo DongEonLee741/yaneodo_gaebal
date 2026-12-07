@@ -127,7 +127,7 @@ def number_problems(project, text):
             if not mine:
                 continue
             cited = [int(m.group(1)) for m in MARK.finditer(line)]
-            pool = (set().union(set(), *(_numbers(said.get(n, "")) for n in cited)) if cited else everything) | row_nums
+            pool = (set().union(set(), *(_numbers(said.get(n, "") + "\n" + (spoken_log.before_of(project, n) or "")) for n in cited)) if cited else everything) | row_nums  # 결함 6: 가리킨 말씀 바로 앞 AI 답(보인 추천안)의 수도 받는다(small_amend ⑥ 과 같은 기준)
             lost = sorted(x for x in mine if x not in pool)
             if lost:
                 shown = " · ".join(str(int(x)) if x == int(x) else str(x) for x in lost)

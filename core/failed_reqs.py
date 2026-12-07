@@ -44,6 +44,7 @@ def classify(project, round_name):
     plan = trust.read_rows(plan_path)
     by_req, _ = trust.cells_of(plan, trust.read_jsonl(os.path.join(project, trust.JUDGEMENTS)), trust.last_code_run_passed(project), trust.code_state(project))
     result_of = {(r.get("요구 번호") or "").strip(): r.get("결과") for r in plan}
+    who_of = {(r.get("요구 번호") or "").strip(): (r.get("확인 주체") or "").strip() for r in plan}
     levels = req_trace.plan_levels(project)
     task_level = {}
     for r in rows:
@@ -59,7 +60,7 @@ def classify(project, round_name):
         if cell != trust.UNCONFIRMED or why.startswith(NO_CODE_RUN):
             continue  # 시험 실행 기록이 없거나 마지막 실행이 실패한 것은 요구 하나의 실패가 아니라 개발 중의 정상 상태다(여기서 막으면 그 시험을 고치는 코드 쓰기까지 막혀 풀 수 없다)
         word = trust.result_word(result_of.get(q))
-        line = {"요구": q, "강제 정도": levels.get(q) or task_level.get(q) or UNDECIDED, "상태": word, "까닭": why, "결과": (result_of.get(q) or "").strip()}
+        line = {"요구": q, "강제 정도": levels.get(q) or task_level.get(q) or UNDECIDED, "상태": word, "까닭": why, "결과": (result_of.get(q) or "").strip(), "확인 주체": who_of.get(q, "")}
         (skipped if word == "넘어감" and (result_of.get(q) or "").strip().startswith(trust.SKIPPED) else failed).append(line)
     return failed, skipped
 
@@ -104,7 +105,7 @@ def report_lines(project, round_name):
         else:
             lines.append(f"  전체 목록을 {FILE} 에 남기지 못했습니다(파일을 쓸 수 없음) — 위에는 일부만 보입니다. 동기화 · 파일 잠김을 확인한 뒤 다시 부르십시오.")
         if any(x["강제 정도"] == "꼭 강제" for x in failed):
-            lines.append("  꼭 강제 요구가 있어, 실패 · 재확인 대상인 것은 고치기 전에 다음 회차 작업을 시작하지 못합니다(이 회차 작업이 끝이든 아니든 같습니다 · 넘어가기로 하시면 풀립니다).")
+            lines.append("  꼭 강제 요구가 있어, 실패 · 재확인 대상인 것은 고치기 전에 다음 회차 작업을 시작하지 못합니다(이 회차 작업이 끝이든 아니든 같습니다 · 넘어가기로 하시면 풀립니다 · 사람 체험 요구의 재확인 대상은 회차 끝 써 보기로 모으므로 막지 않습니다).")
         lines.append("이 회차는 아직 완료로 적지 않습니다: 위 목록을 보시고 고칠 것과 넘어갈 것을 사용자가 말씀하시기 전에는 완료로 적지 않습니다"
                      "(고칠 것은 고쳐 다시 확인(verify)하고, 넘어갈 것은 skip <요구> --record <말씀> 으로 남깁니다).")
     if skipped:
@@ -118,6 +119,11 @@ def is_real_failure(x):
     return x.get("상태") == "실패" or str(x.get("까닭") or "").startswith("판정(") or str(x.get("결과") or "").startswith("재확인 대상")
 
 
+def human_recheck(x):
+    """사람 체험 요구가 파일이 바뀌어 재확인 대상으로 풀린 것인가 — 사람 체험은 회차 끝에 모아 받으므로 다음 회차 시작을 막지 않는다(회차 보고 목록에는 남는다 · 2026-12-06 산출물 검증)."""
+    return x.get("확인 주체") == trust.HUMAN and str(x.get("결과") or "").startswith("재확인 대상")
+
+
 def round_start_problem(project, rows, row):
     """다음 회차 작업을 시작하려 할 때, 앞 회차 가운데 꼭 강제 요구가 실패인 채(is_real_failure) 남은 회차가 있으면 (이유, 하실 일). 아니면 None.
     G10e 상-1: 앞 회차의 작업이 모두 끝인지는 보지 않는다 — 실패한 요구의 작업은 끝이 될 수 없어서 그 조건이면 이 관문이 실제 흐름에서 걸리지 않았다. 같은 회차 작업은 막지 않는다.
@@ -127,7 +133,7 @@ def round_start_problem(project, rows, row):
         return None
     earlier = sorted({trust.rnd(x.get("회차")) for x in rows if trust.rnd(x.get("회차")).isdigit() and int(trust.rnd(x.get("회차"))) < int(mine)}, key=int)
     for r in earlier:
-        hard = [x for x in classify(project, r)[0] if x["강제 정도"] == "꼭 강제" and is_real_failure(x)]
+        hard = [x for x in classify(project, r)[0] if x["강제 정도"] == "꼭 강제" and is_real_failure(x) and not human_recheck(x)]
         if hard:
             shown = " · ".join(f"{x['요구']}({x['상태']})" for x in hard[:SHOW]) + (f" 외 {len(hard) - SHOW}개" if len(hard) > SHOW else "")
             return (f"앞 회차({r}회차)의 꼭 강제 요구가 실패인 채 남아 있어 다음 회차({mine}회차) 작업을 시작하지 않습니다: {shown}",

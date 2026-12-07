@@ -47,6 +47,18 @@ def redact(text):
     return _redact(text)
 
 
+ITEM_ID = re.compile(r"[A-Z]{1,5}(?:-[A-Z]*\d+)+")  # 요구 · 작업 번호 꼴(REQ-28 · REQ-H08-35 · W-05 · T-3)
+
+
+# shortcut: 잘리는 앞부분에서 번호가 든 줄만 BEFORE_KEEP 자까지 더 남긴다(번호 없이 「셋째 항목」 처럼 가리킨 줄은 잘림), 고칠 때 = 번호 없는 묶음 질문의 앞쪽 항목이 또 못 받힐 때
+def _keep_before(before):
+    """앞 답의 끝 BEFORE_KEEP 자 + 그 앞에서 잘리는 부분 가운데 요구 · 작업 번호가 든 줄(결함 6 · 방안 찾기 12-06: 열두 요구를 한 번에 여쭌 질문의 앞쪽 항목이 잘려 넘어감 말씀이 네 요구에만 받힘)."""
+    if len(before) <= BEFORE_KEEP:
+        return before
+    head = "\n".join(ln for ln in before[:-BEFORE_KEEP].splitlines() if ITEM_ID.search(ln))[-BEFORE_KEEP:]
+    return (head + "\n…\n" if head else "") + before[-BEFORE_KEEP:]
+
+
 def append(project, text, judged=None, before=""):
     """말씀 한 줄을 덧붙이고 그 번호를 돌려준다(빈 말씀은 쌓지 않고 0). judged = 작은 AI 판정(core/ai_judge.py · 채택 · 탐색 · 호감 · 변경 요청)이 있으면 그 줄의 「판정」 칸에 함께 적는다(2회차 D13 후속).
     before = 이 말씀 바로 앞 AI 답(G3: 「네」 가 무엇에 한 대답인지 〔말씀 N〕 대조에 쓰려고 끝 BEFORE_KEEP(3000)자를 앞답기록.jsonl 에 남긴다 · 비밀값은 가림)."""
@@ -61,7 +73,7 @@ def append(project, text, judged=None, before=""):
     if isinstance(before, str) and before.strip():  # 말씀기록에는 사용자 말씀만 쌓고(AI 글이 섞이지 않게), 앞 답은 따로 둔 기록에 번호로 잇는다
         try:
             with open(os.path.join(project, BEFORE_NAME), "a", encoding="utf-8", newline="\n") as f:
-                f.write(json.dumps({"n": n, "앞 답": redact(before.strip()[-BEFORE_KEEP:])}, ensure_ascii=False) + "\n")
+                f.write(json.dumps({"n": n, "앞 답": redact(_keep_before(before.strip()))}, ensure_ascii=False) + "\n")
         except OSError as _err:  # 못 써도 말씀은 쌓였다(대조가 앞 답 없이 말씀만 본다)
             import error_log  # 뜻밖의 오류는 실행 중 오류기록에 남긴다(REQ-H07-71 · 깨진 파일은 남기고 없는 파일은 넘어간다)
             error_log.note_broken("spoken_log:append", _err, project)
@@ -236,7 +248,25 @@ def latest_n(project):
     return max((r["n"] for r in read(project)), default=0)
 
 
-def fresh_last(project, record, after_n=None, after_at=None):
+RANGE = re.compile(r"([A-Za-z]+)-(\d+)\s*[~～]\s*(?:[A-Za-z]+-)?(\d+)")
+
+
+def names_item(text, item):
+    """말씀 글이 그 항목(번호 하나 · 낱말 여럿 가운데 하나)을 가리키는가. 「W-04~W-06」 같은 범위는 그 안의 번호(W-05)도 가리킨다."""
+    words = (item,) if isinstance(item, str) else tuple(item or ())
+    flat = _squeeze(text or "")
+    for w in words:
+        if not w:
+            continue
+        if re.search(r"(?<![A-Za-z0-9-])" + re.escape(_squeeze(w)) + r"(?![0-9])", flat):
+            return True
+        m = re.fullmatch(r"([A-Za-z]+)-(\d+)", w.strip())
+        if m and any(a == m.group(1) and int(lo) <= int(m.group(2)) <= int(hi) for a, lo, hi in RANGE.findall(text or "")):
+            return True
+    return False
+
+
+def fresh_last(project, record, after_n=None, after_at=None, item=None):
     """→ (말씀 한 줄 또는 None, 안 되는 까닭 글). 「사용자가 이 일을 정했다」로 받으려면 record 가 ① 말씀기록의 말씀과 통째로 같고(날짜 · 말한 사람 표시 · 따옴표는 됨 · 조각은 안 됨)
     ② 그 관문이 생긴 뒤에 나왔고(after_n = 이 번호보다 뒤의 말씀 · after_at = 이 시각보다 늦거나 같은 말씀 · 둘 다 주면 둘 다) ③ 말씀기록의 마지막 말씀이어야 한다(그 사이에 다른 말씀이 끼었으면 다시 여쭙는다).
     옛 말씀(「네」 · 「좋아요」)을 골라 적어 AI 혼자 지나가는 길을 막는다(회차 끝 리뷰 2 상-2 · 중-2).
@@ -250,6 +280,10 @@ def fresh_last(project, record, after_n=None, after_at=None):
     if not heard:
         return None, "--record 에 적은 말씀이 말씀기록의 어느 말씀과도 통째로 같지 않습니다(사용자께서 하신 말씀을 한 글자도 빼지 말고 그대로 적습니다) · 옮겨 적는 대신 「〔말씀 N〕」 처럼 그 말씀의 번호만 적어도 됩니다"
     last = max(rows, key=lambda r: r["n"])
+    if last["n"] not in {r["n"] for r in heard} and item:  # 결함 5(2026-12-07 사용자 「넓힙니다」): 앞서 미리 하신 말씀도 이 항목을 가리키면 받는다(항목을 안 가리키는 옛 「네」는 그대로 막힘)
+        named = [r for r in heard if names_item(r.get("text"), item)]
+        if named:
+            last = max(named, key=lambda r: r["n"])
     if last["n"] not in {r["n"] for r in heard}:
         return None, "그 말씀 뒤에 사용자께서 다른 말씀을 하셨습니다 — 가장 나중에 하신 말씀이 아니라서 받지 않습니다(이 일을 다시 여쭙고, 새로 받은 말씀을 그대로 적습니다)"
     if isinstance(after_n, int) and last["n"] <= after_n:

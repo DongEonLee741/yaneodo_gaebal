@@ -226,12 +226,30 @@ def dup_judge(project):
     return {"pairs": pairs, "failed": failed}
 
 
+DUP_LAST = "중복 마지막 판정"  # 결함 9: {"지문": 요구 문장들의 지문, "쌍": [...]}
+AMBIG_CLEAR = "모호 아님"  # 결함 9: {요구 번호: 판정에서 문제없던 문장} — 문장이 그대로면 다시 판정하지 않는다
+
+
+def _items_print(items):
+    return hashlib.sha256(json.dumps(items, ensure_ascii=False).encode("utf-8")).hexdigest()[:16]
+
+
 def dup_problems(project):
     """승인 때 거절할 같은 뜻 요구 쌍의 문제 글 목록. 판정이 꺼져 있거나 못 했거나 쌍이 없으면 빈 목록. 같은 쌍이 두 번째로 지적되면 거절하지 않고 「그대로 둔 쌍」 으로 기록해 확인 문안에 보인다."""
-    found = dup_judge(project)
+    import ai_judge
+    items = _dup_items(project)
+    last = read_record(project).get(DUP_LAST)
+    if ai_judge.spec_enabled() and isinstance(last, dict) and last.get("지문") == _items_print(items):  # 결함 9: 문장이 그대로면 다시 부르지 않는다(판정 흔들림이 매번 새 쌍을 만들지 않게)
+        found = {"pairs": [tuple(p) for p in last.get("쌍") or []], "failed": 0}
+    else:
+        found = dup_judge(project)
+        if found and not found["failed"]:
+            rec = read_record(project)
+            rec[DUP_LAST] = {"지문": _items_print(items), "쌍": [list(p) for p in found["pairs"]]}
+            _write_record(project, rec)
     if not found:
         return []
-    said = dict(_dup_items(project))
+    said = dict(items)
     rec = read_record(project)
     told, kept, out = dict(rec.get(DUP_TOLD) or {}), {}, []
     for a, b in found["pairs"]:
@@ -259,14 +277,18 @@ def ambig_problems(project):
     if not ai_judge.spec_enabled():
         return []
     items = _dup_items(project)
+    clear = dict(read_record(project).get(AMBIG_CLEAR) or {})
     ids, found, failed = {i for i, _ in items}, [], 0
-    for chunk in _dup_chunks(items):
+    for chunk in _dup_chunks([(i, s) for i, s in items if clear.get(i) != s]):  # 결함 9: 문제없다고 판정된 뒤 그대로인 문장은 다시 보내지 않는다
         verdict = ai_judge.judge("ambig", "\n".join(f"{i}: {s}" for i, s in chunk))
         if verdict is None:
             failed += 1
             continue
-        found += [(v["id"], v["why"]) for v in verdict["ambiguous"] if v["id"] in ids]  # 판정이 지어낸 번호는 버린다
+        got = [(v["id"], v["why"]) for v in verdict["ambiguous"] if v["id"] in ids]  # 판정이 지어낸 번호는 버린다
+        found += got
+        clear.update({i: s for i, s in chunk if i not in {g for g, _ in got}})
     rec = read_record(project)
+    rec[AMBIG_CLEAR] = clear
     said, out = dict(items), []
     hist, kept = dict(rec.get(AMBIG_SEEN) or {}), dict(rec.get(AMBIG_KEPT) or {})
     for rid, why in found:  # 2026-11-19 다시 판정: 고치지 않은 같은 문장은 몇 번을 불러도 거절한다 · 풀리는 길 = 고쳐 쓰기 · 상태를 「확인 필요」 로(그 요구는 판정에서 빠지고 사용자께 보임)

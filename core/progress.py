@@ -544,13 +544,13 @@ def check_pass_evidence(a, evidence):
                    "실패 원인을 고쳐 다시 돌린 기록으로 부르십시오(실패를 그대로 적으려면 --result 실패)")
 
 
-def check_record(a, record, how, after_at=None):
+def check_record(a, record, how, after_at=None, item=None):
     """사용자 말씀(--record)이 비어 있지 않고, 말씀기록.jsonl 이 있으면 그 안 어느 말씀과 통째로 같아야 하며 그 일이 생긴 뒤(after_at)의 마지막 말씀이어야 한다(회차 끝 리뷰 2 중-2:
     옛 「네」를 골라 적어 넘어감 · 멈춤 풀기 · 사람 체험을 AI 혼자 채우지 못하게 · spoken_log.fresh_last)."""
     if not (record or "").strip():
         raise Stop("사용자 말씀(--record)이 비어 있습니다", f"{how} {ASK_RULE}")
     if os.path.exists(path_in(a, spoken_log.LOG_NAME)):  # 리뷰 1 상-1: 조각이 아니라 말씀 전체(사람 체험 결과 · 넘어감은 사람 확인을 세는 근거라 한 글자 조각으로 만들 수 없다)
-        row, why = spoken_log.fresh_last(a.project, record, after_at=after_at)
+        row, why = spoken_log.fresh_last(a.project, record, after_at=after_at, item=item)  # item = 이 일이 가리키는 항목(앞서 미리 하신 말씀도 그 항목을 가리키면 받는다 · 결함 5)
         if row is None:
             raise Stop(f"--record 에 적은 말씀을 받지 않습니다 — {why}", f"사용자께 이 일을 쉬운 말로 여쭙고, 그 뒤 가장 나중에 하신 말씀을 한 글자도 빼지 말고 통째로 그대로 적어 다시 부르십시오. {ASK_RULE}")
         return row  # G3: 부르는 쪽이 이 말씀이 정말 그 일을 정한 말씀인지 대조할 수 있게 말씀 한 줄을 돌려준다
@@ -603,7 +603,8 @@ def only_human_trial_left(a, task_row):
     machine_ok = {r.get("요구") for r in read_jsonl(a, MACHINE_PASS)}
     left = [plan.get(q) or {} for q in split_ids(task_row.get("요구"))
             if not trust.passed_result((plan.get(q) or {}).get("결과")) and not trust.settled_by_word((plan.get(q) or {}).get("결과"))]
-    return bool(left) and all((p.get("확인 주체") or "").strip() == trust.HUMAN
+    # 남은 요구가 없어도(모두 AI 시험으로 통과했고 앞 작업의 사람 체험 때문에 「끝」 만 못 간 작업) 막지 않는다 — 사슬 셋째부터 회차 끝 체험이 멈췄다(2026-12-06 산출물 검증 W-11 · 방안 찾기)
+    return all((p.get("확인 주체") or "").strip() == trust.HUMAN
                               and not (p.get("결과") or "").strip().startswith("실패")
                               and (not needs_both(p) or p.get("요구 번호") in machine_ok) for p in left)
 
@@ -668,7 +669,7 @@ def cmd_verify(a):
 def cmd_skip(a):
     """사용자가 넘어가기로 한 요구를 「확인 못 한 채 넘어감」으로 적는다(REQ-H08-04). done 은 「통과 · 증거」로 시작하지 않으면 거절하므로 완료가 되지 않는다."""
     asked = [r for r in rework.read(a.project, unverifiable.FILE) if r.get("요구") == a.req]  # 확인불가 기록을 남기고 사용자께 알린 뒤의 말씀이어야 한다
-    said = check_record(a, a.record, "넘어간다는 것은 사용자께서 정하신 말씀이 있어야 적습니다.", after_at=asked[-1].get("at") if asked else None)
+    said = check_record(a, a.record, "넘어간다는 것은 사용자께서 정하신 말씀이 있어야 적습니다.", after_at=asked[-1].get("at") if asked else None, item=a.req)
     path = need(a, PLAN, "verify-plan 을 먼저 실행하십시오")
     head, fields, rows = read_table(path)
     row = find_row(rows, "요구 번호", a.req, "요구 번호", "검증계획.csv 의 요구 번호를 확인해 다시 부르십시오")

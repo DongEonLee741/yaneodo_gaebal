@@ -907,6 +907,9 @@ def fails_of(project, scope, target):
     return [r for r in read(project) if r.get("event") == "review-fail" and r.get("범위") == scope and r.get("대상") == target]
 
 
+FAIL_CAP = 3  # 기록되지 못한 리뷰 시도의 상한(이만큼 쌓이면 사용자의 새 말씀 뒤에만 한 번 더 · 한 번에 큰 토큰이 드는 일이라 끝없이 부르지 않는다)
+
+
 def attempts_of(project, scope, target):
     """리뷰를 시도한 횟수 = 기록된 리뷰 + 기록되지 못한 리뷰(G6b 상-2)."""
     return len(reviews_of(project, scope, target)) + len(fails_of(project, scope, target))
@@ -934,6 +937,8 @@ def run_limit_problem(project, scope, target):
     attempts = attempts_of(project, scope, target)
     if attempts >= limit + 1:
         fails = fails_of(project, scope, target)
+        if len(fails) < FAIL_CAP:  # 2026-12-06 방안 찾기: 기록되지 못한 시도는 고치기 상한을 쓰지 않는다(고친 결과를 다시 받지 못했다) · 기록 못 한 시도만 따로 FAIL_CAP 번까지
+            return None
         base = int((fails[-1].get("말씀 기준") if fails else 0) or 0)
         if latest_spoken(project) > base:
             return None
