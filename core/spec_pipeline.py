@@ -1591,7 +1591,7 @@ def cmd_ready(a):
     stage_bad, stage_inverted = work_plan.stage_problems(tasks)
     exempt = compress_plan.all_round_ids(a.project)  # 4회차 F2b T4-B072 REQ-H07-111: 「모든 회차 적용」 요구는 작업으로 세지 않는다
     counts = [("작업 없는 요구", sum(1 for rid, v in covered.items() if not v and rid not in exempt)),
-              ("요구와 이어지지 않은 작업", sum(1 for t in tasks if not split_ids(t.get("요구")) or any(r not in req_ids for r in split_ids(t.get("요구"))))),
+              ("요구와 이어지지 않은 작업", len(work_plan.unlinked_tasks(tasks, req_ids))),
               ("순환", find_cycles(nodes, preds)),
               ("중복", len({i for i in ids if ids.count(i) > 1})),
               ("없는 선행 작업", len(dangling)),

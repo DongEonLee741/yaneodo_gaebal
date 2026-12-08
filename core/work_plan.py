@@ -27,6 +27,12 @@ def ids_of(text):
     return [x for x in re.split(r"[,\s]+", text or "") if x]
 
 
+def unlinked_tasks(tasks, req_ids):
+    """요구와 이어지지 않은 작업 ID: 요구 칸이 비었거나 없는 요구를 가리킴. 「준비」 단계(틀 · 장치 확인)는 요구가 비어도 된다(결함 11 · 11-24 Codex 전용화 「고칩니다.」)."""
+    return [t.get("작업 ID") for t in tasks
+            if (not ids_of(t.get("요구")) and (t.get("단계") or "").strip() != "준비") or any(r not in req_ids for r in ids_of(t.get("요구")))]
+
+
 def stage_problems(tasks):
     """→ (허용되지 않은 단계 이름의 작업 목록 [(작업 ID, 단계)], 거꾸로 걸린 선행 [(작업 ID, 선행 작업 ID)]).
     빈 단계는 여기서 보지 않는다(「단계 없는 작업」을 ready 가 따로 센다)."""

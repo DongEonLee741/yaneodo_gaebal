@@ -45,7 +45,7 @@ APPROVAL_HOW = ("지금 사용자께 묻지 말고 `round_trial.py later --kind 
 def _table(path):
     if not os.path.isfile(path):
         raise Refuse(f"{os.path.basename(path)} 파일을 찾지 못했습니다", "경로를 확인해 다시 부릅니다")
-    return list(csv.DictReader(io.StringIO(ledger_io.read_text(path), newline="")))
+    return ledger_io.read_rows(path)  # 작업장부.csv 의 첫 「#」 판 줄을 뗀다(2026-12-08 산출물 검증: 판 줄을 표 머리로 읽어 W-14 를 못 찾음)
 
 
 def _sha(path):

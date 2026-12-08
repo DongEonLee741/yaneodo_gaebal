@@ -12,7 +12,7 @@ import json
 import os
 import re
 
-from cost_guard import _commands, _contains, _entry, _named
+from cost_guard import _commands, _contains, _entry, _named, _norm
 from project_config import _no_repeated_keys
 from repo_guard import alias_texts
 from shell_words import commands as shell_commands, is_text_only
@@ -551,6 +551,12 @@ def decide(command, project):
                and _case_matches(full, m[0])]
     if any(m[0][:1] == ["gh"] for m in matched) and not any(c["name"] == "gh" and not is_text_only(c) for c in shell_commands(command)):
         matched = [m for m in matched if m[0][:1] != ["gh"]]  # 2회차 마감 2회째 중-3: 따옴표 속 「gh pr create」 글자(grep · echo · 저장 메시지)는 gh 명령이 아니다 — 진짜 gh 가 없으면 gh 항목은 맞지 않는다
+    if not resolved:  # 결함 15(11-24 Codex 전용화): 위험 낱말이 글만 다루는 명령(echo · grep · 저장 메시지 · 스크립트 인자)의 따옴표 속에만 있으면 맞지 않는다 — 셸 · eval · python -c 속 글은 is_text_only 가 실제 명령으로 보므로 그대로 맞는다
+        parts = shell_commands(command)
+        # 코드 속 글(python -c 의 os.system('git push'))은 「git push」 한 낱말로 쪼개지므로 공백으로 다시 나눠 견준다
+        live = [_fnorm(_split_eq([_norm(w) for w in (" ".join(map(str, c["words"])).split() if ("in" in c or "wrapped_by" in c) else c["words"])])) for c in parts if not is_text_only(c)]  # _commands 와 같은 정규화(소문자 · 따옴표)
+        special = {CHECKOUT_PATH, SHOW_REDIRECT, CURL_FORM, DB_DELETE, PAY_API, FOLDER_DELETE, RSYNC_REMOTE}  # 낱말이 아니라 따로 찾는 항목
+        matched = [m for m in matched if tuple(m[0]) in special or any(_contains(w, _fnorm(m[0])) for w in live)]
     real = {c["name"] for c in shell_commands(command) if "in" not in c and not is_text_only(c)}
     matched = [m for m in matched if tuple(m[0]) not in MONEY_SECRET or m[0][0] in real]  # REQ-H07-257 돈 · 비밀값 항목도 글 속 낱말(저장 메시지 · 찾기 글)이 아니라 그 도구를 실제로 부를 때만
     if _staged_only(commands):  # `git restore --staged x` 는 올린 것만 내릴 뿐 파일 내용을 버리지 않는다

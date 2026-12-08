@@ -262,8 +262,12 @@ def _log(project, claim, key, outcome, why=""):
         pass
 
 
-def _message(claim, said):
-    return f"〔말씀 {claim.n}〕 「{_one_line(said, 60)}」 은(는) 「{_one_line(claim.item, 60)}」 을(를) {WHAT[claim.kind]} 말씀으로 보이지 않습니다"
+def _message(claim, said, before=None):
+    msg = f"〔말씀 {claim.n}〕 「{_one_line(said, 60)}」 은(는) 「{_one_line(claim.item, 60)}」 을(를) {WHAT[claim.kind]} 말씀으로 보이지 않습니다"
+    ids = spoken_log.ITEM_ID.findall(claim.item or "")
+    if before is not None and ids and not spoken_log.names_item(before, ids):  # 2026-12-08 산출물 검증: 번호 없이 묶어 여쭌 것이 거절 까닭인데 글이 말하지 않았음
+        msg += f" — 앞 답이 이 항목의 번호({' · '.join(ids)})를 짚지 않았습니다. 번호를 적어 다시 여쭙니다"
+    return msg
 
 
 SECOND_LOOK = ("advance",)  # shortcut: 넘어가기만 「아님」 을 한 번 더 묻는다(2026-12-02 체험: 같은 「네」 가 20번에 1번 아님 · 한 번의 흔들림이 사용자를 세움), 다른 종류에서 같은 일이 실측되면 더한다(올리기 허락 deploy 는 엄격한 쪽이라 넣지 않는다)
@@ -321,7 +325,7 @@ def verify(project, claims):
         key = _key(claim, said, before)
         if key in cache:
             ok = cache[key] == "맞음"
-            results[i] = Result(claim, "ok" if ok else "no", "" if ok else _message(claim, said), said)
+            results[i] = Result(claim, "ok" if ok else "no", "" if ok else _message(claim, said, before), said)
         else:
             todo.append((i, claim, said, before, key))
     began = time.monotonic()
@@ -342,7 +346,7 @@ def verify(project, claims):
                 ok = answer[j]
                 if not ok and claim.kind in SECOND_LOOK:
                     ok = bool((_ask([(claim, said, before)], again=True) or {}).get(1))
-                results[i] = Result(claim, "ok" if ok else "no", "" if ok else _message(claim, said), said)
+                results[i] = Result(claim, "ok" if ok else "no", "" if ok else _message(claim, said, before), said)
                 _log(project, claim, key, "맞음" if ok else "아님")
     return results
 

@@ -126,7 +126,7 @@ def changed(project, tasks, plan, passed_kind, split_ids):
     """→ {요구: [바뀐 파일]}: 통과 줄인데 남긴 지문과 지금 파일이 다른 요구. 지문이 없는 통과 줄은 지금 모습을 기준으로 남기고(바뀐 것으로 치지 않음) 비어 있는 채로 둔다."""
     data = _load(project)
     files = project_files(project)
-    out, fresh = {}, []
+    out, fresh, grown = {}, [], False
     for r in plan:
         req = (r.get("요구 번호") or "").strip()
         if not req or passed_kind(r.get("결과")) != "통과":
@@ -135,9 +135,14 @@ def changed(project, tasks, plan, passed_kind, split_ids):
             fresh.append(req)
             continue
         now = {f: digest(project, f) for f in req_files(tasks, req, files, split_ids)}
+        # shortcut: 통과 뒤 새로 생긴 파일은 바뀜으로 세지 않고 기준에만 더한다(2026-12-07 손글씨 풀이: 「tests/」 범위에 새 시험 파일이 생겨 앞 요구가 풀림) · 이미 있던 파일을 고치지 않고 새 파일만으로 동작이 바뀌는 구조(파일을 훑어 부르는 플러그인)는 놓침, 고칠 때 = 그런 프로젝트가 실제로 나올 때
+        for f in set(now) - set(data[req]):
+            data[req][f], grown = now[f], True
         hit = sorted(f for f in set(now) | set(data[req]) if now.get(f) != data[req].get(f))
         if hit:
             out[req] = hit
+    if grown:
+        _save(project, data)
     if fresh:
         remember(project, tasks, fresh, split_ids)
     return out
