@@ -1340,6 +1340,18 @@ def closed(project, scope, target):
     return True, "", ""
 
 
+def trial_ready_problem(project, scope, targets):
+    """사용자께 써 보시게 하기 전에 그 범위의 코드 리뷰가 닫혔는가 → (이유, 하실 일) 또는 None.
+    리뷰 지적을 고치면 코드가 바뀌어 써 보신 결과가 재확인 대상으로 풀린다(2026-12-08 방안 찾기 W-07: 써 보신 11:30 뒤 리뷰 11:40 ~ 12:19 · 다시 써 보셔야 했음)."""
+    if not enforced(project):
+        return None
+    for target in targets:
+        ok, reason, how = closed(project, scope, target)
+        if not ok:
+            return (f"사용자께 써 보시게 하기 전에 코드 리뷰를 먼저 닫습니다 — 리뷰 지적을 고치면 코드가 바뀌어 써 보신 결과를 다시 받아야 합니다: {reason}", how)
+    return None
+
+
 def task_end_problem(project, row):
     """위험 예외 작업을 끝으로 옮기려 할 때의 막는 글 (이유, 하실 일) 또는 None."""
     if not enforced(project):

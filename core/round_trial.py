@@ -91,6 +91,11 @@ def _how(project):
 def cmd_list(project, rnd):
     import spoken_log
     ready, ai_first, risky = _classify(project, rnd)
+    if ready:
+        import code_review
+        held = code_review.trial_ready_problem(project, "회차", [rnd])
+        if held:
+            return _refuse(*held)
     if not ready:
         print(f"회차 {rnd}: 지금 사용자께서 써 보실 작업 단위가 없습니다(이미 써 보셨거나, 아래의 먼저 할 일이 남았거나, 이 회차에 작업 단위가 없습니다).")
     else:

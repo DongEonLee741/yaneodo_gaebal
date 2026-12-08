@@ -270,13 +270,13 @@ def _message(claim, said, before=None):
     return msg
 
 
-SECOND_LOOK = ("advance",)  # shortcut: 넘어가기만 「아님」 을 한 번 더 묻는다(2026-12-02 체험: 같은 「네」 가 20번에 1번 아님 · 한 번의 흔들림이 사용자를 세움), 다른 종류에서 같은 일이 실측되면 더한다(올리기 허락 deploy 는 엄격한 쪽이라 넣지 않는다)
+SECOND_LOOK = ("advance", "skip")  # shortcut: 넘어가기 · 넘어감 기록(skip · 2026-12-08 다섯 자녀에서 거절 뒤 다시 여쭤 받은 125건 가운데 102건)만 「아님」 을 한 번 더 묻는다(2026-12-02 체험: 같은 「네」 가 20번에 1번 아님 · 한 번의 흔들림이 사용자를 세움), 다른 종류에서 같은 일이 실측되면 더한다(올리기 허락 deploy 는 엄격한 쪽이라 넣지 않는다)
 
 
 def _payload(batch, again=False):
     out = ["(같은 줄을 한 번 더 확인하는 물음입니다)\n"] if again else []  # 판정 AI 는 같은 글을 5분 동안 다시 부르지 않는다(ai_judge 캐시) → 글을 달리한다
     for i, (claim, said, before) in enumerate(batch, 1):
-        out.append(f"[줄 {i}]\n주장: {MEANING[claim.kind]}\n항목: {_one_line(claim.item, 1200 if claim.kind == 'shown' else 200)}\n말씀: {_one_line(said, 500)}\n앞 AI 답: {_one_line(_focus(before, claim.item), BEFORE_SEND * 2) or '없음'}\n")
+        out.append(f"[줄 {i}]\n주장: {MEANING[claim.kind]}\n항목: {_one_line(claim.item, {'shown': 1200, 'skip': 3000}.get(claim.kind, 200))}\n말씀: {_one_line(said, 500)}\n앞 AI 답: {_one_line(_focus(before, claim.item), BEFORE_SEND * 2) or '없음'}\n")
     return "\n".join(out)
 
 

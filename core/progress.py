@@ -667,34 +667,43 @@ def cmd_verify(a):
 
 
 def cmd_skip(a):
-    """사용자가 넘어가기로 한 요구를 「확인 못 한 채 넘어감」으로 적는다(REQ-H08-04). done 은 「통과 · 증거」로 시작하지 않으면 거절하므로 완료가 되지 않는다."""
-    asked = [r for r in rework.read(a.project, unverifiable.FILE) if r.get("요구") == a.req]  # 확인불가 기록을 남기고 사용자께 알린 뒤의 말씀이어야 한다
-    said = check_record(a, a.record, "넘어간다는 것은 사용자께서 정하신 말씀이 있어야 적습니다.", after_at=asked[-1].get("at") if asked else None, item=a.req)
+    """사용자가 넘어가기로 한 요구를 「확인 못 한 채 넘어감」으로 적는다(REQ-H08-04). done 은 「통과 · 증거」로 시작하지 않으면 거절하므로 완료가 되지 않는다.
+    한 질문으로 여쭌 요구 여러 개는 한 번에 적는다 — 판정도 한 번이라 모두 받거나 모두 거절한다(2026-12-07 방안 찾기: 요구마다 따로 판정해 같은 말씀에 22개 가운데 9개만 받음)."""
+    reqs = list(dict.fromkeys([a.req] if isinstance(a.req, str) else a.req))
     path = need(a, PLAN, "verify-plan 을 먼저 실행하십시오")
     head, fields, rows = read_table(path)
-    row = find_row(rows, "요구 번호", a.req, "요구 번호", "검증계획.csv 의 요구 번호를 확인해 다시 부르십시오")
+    said, targets = None, []
+    for req in reqs:
+        asked = [r for r in rework.read(a.project, unverifiable.FILE) if r.get("요구") == req]  # 확인불가 기록을 남기고 사용자께 알린 뒤의 말씀이어야 한다
+        one = check_record(a, a.record, "넘어간다는 것은 사용자께서 정하신 말씀이 있어야 적습니다.", after_at=asked[-1].get("at") if asked else None, item=req)
+        said = said or one
+        targets.append((req, find_row(rows, "요구 번호", req, "요구 번호", "검증계획.csv 의 요구 번호를 확인해 다시 부르십시오")))
+    label = " · ".join(reqs)
     unsure = ""
-    if said is not None:  # G3 REQ-H08-35: 그 말씀이 정말 이 항목을 넘어가기로 정하신 말씀인지 대조한다(번호만 맞으면 지나가던 구멍 · 판정을 못 하면 지금대로 적고 그 사실을 알린다)
+    if said is not None:  # G3 REQ-H08-35: 그 말씀이 정말 이 항목들을 넘어가기로 정하신 말씀인지 대조한다(번호만 맞으면 지나가던 구멍 · 판정을 못 하면 지금대로 적고 그 사실을 알린다)
         try:
             import word_match
-            res = word_match.verify(a.project, [word_match.Claim("skip", said["n"], f"{a.req} {row.get('요구 문장') or ''}".strip())])[0]
+            item = " / ".join(f"{req} {row.get('요구 문장') or ''}".strip() for req, row in targets)
+            res = word_match.verify(a.project, [word_match.Claim("skip", said["n"], item)])[0]
         except Exception as e:  # 대조 도구가 깨져도 넘어감 기록은 남기되, 확인하지 못했다는 사실을 아래에서 알린다(2026-11-20 REQ-H07-71)
             res = None
-            unsure = f"말씀이 {a.req} 을 넘어가기로 정하신 것인지 대조하지 못했습니다({type(e).__name__}) — 확인하지 못한 채 적었습니다. 사용자께 이 항목을 넘어가도 되는지 짚어 다시 여쭈십시오."
+            unsure = f"말씀이 {label} 을 넘어가기로 정하신 것인지 대조하지 못했습니다({type(e).__name__}) — 확인하지 못한 채 적었습니다. 사용자께 이 항목을 넘어가도 되는지 짚어 다시 여쭈십시오."
         if res is not None and res.status == "no":
             raise Stop(res.message, word_match.HOW["skip"])
         if res is not None and res.status == "unknown":
-            held = word_match.ask_once(a.project, f"skip:{a.req}", [res])  # G12e REQ-H08-35: 판정을 켜 두고도 못 받았으면 이 항목을 짚어 사용자께 한 번 여쭙고 그 뒤 새 말씀을 받는다(꺼진 설치는 지금대로 알림만)
+            held = word_match.ask_once(a.project, f"skip:{label}", [res])  # G12e REQ-H08-35: 판정을 켜 두고도 못 받았으면 이 항목을 짚어 사용자께 한 번 여쭙고 그 뒤 새 말씀을 받는다(꺼진 설치는 지금대로 알림만)
             if held:
                 raise Stop(held, "사용자께 이 항목을 확인하지 못한 채 넘어가도 되는지 짚어 여쭙고, 답하신 말씀을 받은 뒤 다시 부르십시오")
             unsure = word_match.unchecked_text([res])
-    row["결과"] = f"{SKIPPED} · {a.record} · {now()}"
+    for req, row in targets:
+        row["결과"] = f"{SKIPPED} · {a.record} · {now()}"
     write_table(path, head, fields, rows)
-    print(f"{a.req} 을 「{SKIPPED}」로 적었습니다(확인된 것으로 세지 않습니다).")
+    print(f"{label} 을 「{SKIPPED}」로 적었습니다(확인된 것으로 세지 않습니다).")
     if unsure:
         print(unsure)
-    if not unverifiable.tried(a.project, a.req):  # 4회차 F4b T4-B091 REQ-H08-34 · 35: 넘어가는 것은 사용자 재량이라 막지 않고, 함께 확인할 환경을 만들어 보려 한 기록이 없으면 알리기만 한다
-        print(f"알림: {a.req} 은 함께 확인할 환경을 만들어 보려 한 기록이 없습니다 · 다음부터는 cannot-verify {a.req} --attempt <시도한 것> --reason <까닭> 으로 시도와 까닭을 먼저 남깁니다(넘어가는 것은 사용자께서 정하신 대로 적었습니다).")
+    for req in reqs:
+        if not unverifiable.tried(a.project, req):  # 4회차 F4b T4-B091 REQ-H08-34 · 35: 넘어가는 것은 사용자 재량이라 막지 않고, 함께 확인할 환경을 만들어 보려 한 기록이 없으면 알리기만 한다
+            print(f"알림: {req} 은 함께 확인할 환경을 만들어 보려 한 기록이 없습니다 · 다음부터는 cannot-verify {req} --attempt <시도한 것> --reason <까닭> 으로 시도와 까닭을 먼저 남깁니다(넘어가는 것은 사용자께서 정하신 대로 적었습니다).")
     return 0
 
 
@@ -1319,8 +1328,20 @@ def cmd_usability_run(a):
         raise Stop("사용성 테스트 기록으로 받지 않았습니다: " + " / ".join(problems), "화면 글만 보고 조작 단계마다 네 질문의 답을 적은 파일로 다시 부르십시오(코드와 명세를 본 AI 의 테스트는 받지 않습니다)")
     usability.append(a.project, record)
     print("\n".join(usability.result_lines(record) + [f"알림: {n}" for n in notes] + usability.approx_lines(a.project, rows)))
-    print(f"이제 사용자께 써 보시게 하고, 하신 말씀을 user-trial --unit {unit} --record <말씀> 으로 남깁니다.")
+    print(trial_next_text(a.project, unit, [r for r in rows if unit_of(r) == unit]))
     return 0
+
+
+def trial_next_text(project, unit, mine):
+    """사용성 테스트 뒤 다음 할 일 글. 위험 예외 작업만 그 작업에서 써 보시게 하되 작업 리뷰를 닫은 뒤에, 나머지는 회차 끝 목록에 모은다(2026-12-08 방안 찾기: 리뷰 전에 써 보시게 해 다시 써 보셔야 했음)."""
+    import code_review
+    risky = [(r.get("작업 ID") or "").strip() for r in mine if code_review.risk_reason(project, r)]
+    if not risky:
+        return f"「{unit}」 은(는) 지금 사용자께 써 보시게 하지 않습니다 — 회차를 마칠 때 회차 리뷰를 닫은 뒤 round_trial.py list 로 한 번에 보입니다."
+    held = code_review.trial_ready_problem(project, "작업", risky)
+    if held:
+        return f"「{unit}」 은(는) 위험 예외 작업이라 그 작업에서 써 보시게 하지만, 아직 아닙니다: {held[0]} · 할 일: {held[1]}"
+    return f"이제 사용자께 써 보시게 하고, 하신 말씀을 user-trial --unit {unit} --record <말씀> 으로 남깁니다."
 
 
 def cmd_usability_compare(a):
@@ -1846,7 +1867,7 @@ def main(argv=None):
     vo.add_argument("req")
     vo.add_argument("--output", required=True)
     sk = sub.add_parser("skip", parents=[common])
-    sk.add_argument("req")
+    sk.add_argument("req", nargs="+")  # 한 질문으로 여쭌 요구 여러 개를 한 번에
     sk.add_argument("--record", required=True)
     d = sub.add_parser("done", parents=[common])
     d.add_argument("req")
