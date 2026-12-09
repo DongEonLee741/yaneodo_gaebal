@@ -37,7 +37,8 @@ FILE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
 import testpath  # noqa: E402  (G6f2: 시험 파일 판정 한 곳)
 from testpath import TEST_NAMES, TEST_DIRS  # noqa: E402,F401
 TEST_CONFIG = ("pytest.ini", "tox.ini", "conftest.py", "jest.config.*", "vitest.config.*", ".mocharc*", "karma.conf.*")  # 시험을 어디서 어떻게 모을지 정하는 설정: 덧붙여도 시험이 사라질 수 있어 어떤 수정이든 막음(conftest.py 는 새로 만들기도: collect_ignore_glob 한 줄로 시험이 모이지 않는다)
-RECORD_FILES = ("진행기록.jsonl",  # K13 REQ-H07-131: 작업 단위 끝의 진행 기록과 이어 가기 선택은 work_gate.py 의 note · continue 만 쓴다
+RECORD_FILES = ("결정장부.jsonl",  # Plan-결정장부(2026-12-09): 사용자 결정은 말씀 훅(decision_ledger.heard)만 적는다 · AI 가 지어 쓰면 사용자가 하지 않은 결정이 생김
+                "진행기록.jsonl",  # K13 REQ-H07-131: 작업 단위 끝의 진행 기록과 이어 가기 선택은 work_gate.py 의 note · continue 만 쓴다
                 "사용성시작.jsonl",  # F22: 사용성 테스트 시작 시각은 progress.py usability-start 만 쓴다(AI 가 고쳐 걸린 시간을 바꾸지 못하게)
                 "변경묶음.json", "변경묶음기록.jsonl",  # G7f: 변경 묶음의 상태(보였다는 기록)와 묶음 기록은 change_bundle.py 만 쓴다
                 "시험교체기록.jsonl",  # 시험재작성 단계 F: 옛 시험을 지워도 된다는 기록은 suite_size.py swap · drop 만 쓴다

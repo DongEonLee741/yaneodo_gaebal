@@ -308,7 +308,7 @@ def word_problems(project, record, advance=False, deploy_gate=False, info=None, 
     judged_now = advance or deploy_gate
     deploy = deploy_gate or (advance and current(project) == "검증")  # skip 은 도착이 배포와 운영이면 출발 단계를 가리지 않는다(메인 바로잡음: 개발에서 곧장 건너뛰는 길)
     if deploy:  # G7d 새-상-2: 올리기 허락은 검증을 마친 것을 보고 하신 가장 나중 말씀으로만 받는다(그 사이에 다른 말씀이 끼었으면 다시 여쭙는다)
-        row, why = spoken_log.fresh_last(project, record, after_n=last_moved_word(project))
+        row, why = spoken_log.fresh_last(project, record, after_n=last_moved_word(project), last=True)
         if row is None:
             return [why], n
     if judged_now:

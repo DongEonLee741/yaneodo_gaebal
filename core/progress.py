@@ -40,6 +40,7 @@ sys.stdout.reconfigure(encoding="utf-8")
 sys.stderr.reconfigure(encoding="utf-8")
 
 import spoken_log  # noqa: E402
+import decision_ledger  # noqa: E402
 import testpath  # noqa: E402
 from repo_guard import TEST_RUN, branch_tips, head_commit, record_prints, untracked_code_digest  # noqa: E402
 import compress_plan  # noqa: E402
@@ -552,7 +553,7 @@ def check_record(a, record, how, after_at=None, item=None):
     if os.path.exists(path_in(a, spoken_log.LOG_NAME)):  # 리뷰 1 상-1: 조각이 아니라 말씀 전체(사람 체험 결과 · 넘어감은 사람 확인을 세는 근거라 한 글자 조각으로 만들 수 없다)
         row, why = spoken_log.fresh_last(a.project, record, after_at=after_at, item=item)  # item = 이 일이 가리키는 항목(앞서 미리 하신 말씀도 그 항목을 가리키면 받는다 · 결함 5)
         if row is None:
-            raise Stop(f"--record 에 적은 말씀을 받지 않습니다 — {why}", f"사용자께 이 일을 쉬운 말로 여쭙고, 그 뒤 가장 나중에 하신 말씀을 한 글자도 빼지 말고 통째로 그대로 적어 다시 부르십시오. {ASK_RULE}")
+            raise Stop(f"--record 에 적은 말씀을 받지 않습니다 — {why}", f"사용자께 이 일을 쉬운 말로 여쭙고, 말씀 훅이 알린 〔결정 N〕 을 적어 다시 부르십시오. {ASK_RULE}")
         return row  # G3: 부르는 쪽이 이 말씀이 정말 그 일을 정한 말씀인지 대조할 수 있게 말씀 한 줄을 돌려준다
     return None
 
@@ -621,7 +622,7 @@ def check_who_checks(a, row):
         if (row.get("확인 주체") or "").strip() != "사람 체험":  # 리뷰 1 상-3: 확인 주체가 AI 시험인 요구에 AI 가 방법만 사람 체험으로 적어 사람 확인을 만들지 못한다
             raise Stop(f"{a.req} 은 확인 주체가 「{(row.get('확인 주체') or '').strip() or '비어 있음'}」인 요구라 확인 방법을 「사람 체험」으로 적지 못합니다",
                        "AI 시험으로 확인하거나, 정말 사람이 확인할 요구면 검증 계획(verify-plan)에서 확인 주체를 바꾸고 사용자께 보인 뒤 부르십시오")
-        check_record(a, a.record, "사람 체험 결과는 사용자께서 하신 말씀이 있어야 적습니다.")
+        check_record(a, a.record, "사람 체험 결과는 사용자께서 하신 말씀이 있어야 적습니다.")  # 항목을 넘기지 않으면 장부가 여쭌 결정의 가장 나중 말씀만 받는다(독립 검토 H1 · H2)
 
 
 # shortcut: 증거 글의 실패 표시는 낱말로만 봄(「0 failed」 같은 정상 글도 걸림) · 증거 파일이 정말 이번에 돌린 시험의 기록인지(시각 · 내용)는 보지 않음 · AI 가 증거 파일을 지어내 만들 수 있음 · 실패 기록이 구현보다 먼저였는지(시각)는 보지 않음 · 사람 체험 말씀기록 대조는 말씀기록.jsonl 이 있을 때만(말씀 조각이 들어 있는지만 보고 그 말씀이 그 요구에 대한 것인지는 모름), 고칠 때 = 지어낸 증거나 정상 글 오탐이 실제로 나올 때(3회차 이후)
@@ -630,14 +631,32 @@ def cmd_verify(a):
         raise Stop(f"확인 방법 「{a.method}」은(는) 허용되지 않습니다", "AI 시험 · 사람 체험 가운데 하나로 다시 부르십시오")
     if a.result not in RESULTS:
         raise Stop(f"결과 「{a.result}」은(는) 허용되지 않습니다", "통과 · 실패 가운데 하나로 다시 부르십시오")
-    evidence = given_file(a, a.evidence, "실제로 돌린 기록 파일을 만든 뒤 다시 부르십시오")
+    decided = None  # Plan-결정장부 단계 E(2026-12-09): 사람 체험은 증거 파일 대신 결정 장부의 〔결정 N〕 도 받는다(옛 판은 파일만 받아 말로 확인해도 막혔다 · 12-08 산출물 검증)
+    if a.method == "사람 체험" and decision_ledger.CITE.search(a.evidence or ""):
+        units = tuple(unit_of(r) for r in table_or_empty(a, LEDGER)[0] if a.req in split_ids(r.get("요구")))
+        decided, why = spoken_log.fresh_last(a.project, a.evidence, item=(a.req, *units))
+        if decided is None:
+            raise Stop(f"{a.req} 의 사람 체험 증거로 적은 결정을 받지 못했습니다: {why}", ASK_RULE)
+        evidence = f"결정 {decided['결정']}"
+    else:
+        evidence = given_file(a, a.evidence, "실제로 돌린 기록 파일을 만든 뒤 다시 부르십시오(사람 체험이면 결정 장부의 〔결정 N〕 을 적어도 됩니다)")
     path = need(a, PLAN, "verify-plan 을 먼저 실행하십시오")
     head, fields, rows = read_table(path)
     row = find_row(rows, "요구 번호", a.req, "요구 번호", "검증계획.csv 의 요구 번호를 확인해 다시 부르십시오")
-    check_evidence(a, evidence)
-    if a.result == "통과":
+    if not decided:
+        check_evidence(a, evidence)
+    if a.result == "통과" and not decided:
         check_pass_evidence(a, evidence)
     check_who_checks(a, row)
+    if decided and a.result == "통과":  # 독립 검토 H2: 〔결정 N〕 으로 적는 사람 체험 통과도 써 본 기록(user-trial)처럼 「써 보고 문제없다」 는 말씀인지 가른다(「나중에 해 볼게요」 를 통과로 적지 않게)
+        import ai_judge
+        import word_match
+        if ai_judge.enabled():
+            res = word_match.verify(a.project, [word_match.Claim("tried_ok", decided["n"], f"{a.req} {row.get('요구 문장') or ''}".strip())])[0]
+            if res.status == "unknown":
+                raise Stop(f"{a.req} 의 사람 체험 말씀이 써 보고 문제없다는 뜻인지 가르는 판정을 받지 못해 통과로 적지 않았습니다(판정을 받지 못하면 받지 않습니다)", __import__("round_trial").no_judge_text()[1])
+            if res.status != "ok":
+                raise Stop(f"그 말씀(결정 {decided['결정']})은 {a.req} 을(를) 써 보고 문제없다고 하신 말씀으로 보이지 않아 통과로 적지 않았습니다", word_match.HOW["tried_ok"])
     if a.result == "통과" and a.method == "AI 시험" and not (a.simulated and unverifiable.made_env(a.project, a.req)) \
             and not rework.read(a.project, rework.CODE_RUNS):  # 세 번째 판정: 시험 명령이 없는 프로젝트도 같다(돌려 볼 길이 없으면 통과를 받지 않음)
         # REQ-H08-19(2026-11-23): 시험 명령이 있는데 실행 기록이 한 번도 없으면 실제로 돌려 본 통과인지 알 수 없어 받지 않는다(앞서는 알림만 하고 통과를 적었다)
@@ -649,7 +668,7 @@ def cmd_verify(a):
         if stale:
             raise Stop(f"{a.req} 의 AI 시험 통과를 적으려는데 마지막으로 돌린 시험이 지금 파일 내용으로 돈 것이 아닙니다 — {stale}",
                        "python framework/core/progress.py test-run 으로 지금 판을 다시 돌려 통과하는 것을 확인한 뒤 다시 부르십시오")
-    if a.method == "사람 체험":  # F5d 중-9: 증거에 「말씀 그대로」 라고 적은 글은 말씀기록과 통째로 같아야 한다
+    if a.method == "사람 체험" and not decided:  # F5d 중-9: 증거에 「말씀 그대로」 라고 적은 글은 말씀기록과 통째로 같아야 한다
         check_human_evidence_quote(a, evidence)
     if a.method == "AI 시험" and a.result == "통과" and needs_both(row):  # 두 갈래 요구의 기계 시험 통과는 따로 남기고 결과 칸은 그대로 둔다(통과로 치지 않음)
         append_jsonl(a, MACHINE_PASS, {"요구": a.req, "증거": evidence, "at": now()})
@@ -813,13 +832,13 @@ def ledger_units(a):
 def cmd_user_trial(a):
     if not a.record.strip():
         raise Stop("써 본 기록(말씀)이 비어 있습니다", f"--record 에 써 보신 결과 말씀을 적어 다시 부르십시오. {ASK_RULE}")
-    if os.path.exists(path_in(a, spoken_log.LOG_NAME)):  # 2회차 마감 리뷰 1 REQ-H08-06: AI 가 적은 글이 곧 「사람 확인」으로 세지 않게 말씀기록과 맞춰 본다(승인과 같은 기준) · 회차 끝 리뷰 1 중-9: 3회차 흐름을 켠 프로젝트는 말씀 통째로 맞아야 한다
-        if work_plan.flow_on(a.project):
-            if not spoken_log.find_labeled_whole(a.project, a.record):
-                raise Stop("그 말씀이 말씀기록.jsonl 에 통째로 없습니다", f"써 보신 결과 말씀을 한 글자도 빼지 말고 통째로 --record 에 적어 다시 부르십시오(말씀의 한 조각만 적으면 받지 않습니다 · 날짜 · 「사용자」 표시를 앞에 붙인 꼴은 됩니다). {ASK_RULE}")
-        elif not spoken_log.find_record(a.project, a.record):
-            raise Stop("그 말씀이 말씀기록.jsonl 에 없습니다", f"써 보신 결과 말씀을 그대로 --record 에 적어 다시 부르십시오(날짜 · 「사용자」 표시를 앞에 붙이거나 말씀의 한 조각만 적어도 됩니다). {ASK_RULE}")
-    photo = [r for r in spoken_log.find_whole(a.project, a.record) if spoken_log.is_photo(r)]  # 글 없이 써 본 화면 사진만 보내신 말씀(2026-12-02): AI 가 사진에서 읽은 것을 판정에 함께 보내고 기록에 표시한다
+    heard_row = None
+    if os.path.exists(path_in(a, spoken_log.LOG_NAME)):  # 2회차 마감 리뷰 1 REQ-H08-06: AI 가 적은 글이 곧 「사람 확인」으로 세지 않게 한다 — Plan-결정장부(2026-12-09): 말씀 훅이 결정 요청에 묶어 적은 결정 장부의 결정으로 받는다
+        heard_row, why = spoken_log.fresh_last(a.project, a.record, item=a.unit.strip() or None)
+        if heard_row is None:
+            raise Stop("그 말씀을 사람 확인으로 받지 못했습니다: " + why, ASK_RULE)
+    said_row = spoken_log.by_number(a.project, heard_row["n"]) if heard_row and heard_row.get("n") else None
+    photo = [said_row] if said_row and spoken_log.is_photo(said_row) else []  # 글 없이 써 본 화면 사진만 보내신 말씀(2026-12-02): AI 가 사진에서 읽은 것을 판정에 함께 보내고 기록에 표시한다
     if photo:
         import round_trial
         a.seen = (getattr(a, "seen", "") or "").strip()
@@ -841,25 +860,25 @@ def cmd_user_trial(a):
         if rework.latest_mark_for(a.project, reqs) > last:
             raise Stop(f"작업 단위 「{unit}」 에서 바뀐 곳과 관련된 확인이 재확인 대상으로 되돌아간 뒤 AI 사용성 테스트를 다시 하지 않았습니다",
                        f"먼저 usability-run {unit} --file <파일> 로 사용성 테스트를 다시 하십시오. 사용자께는 달라진 부분만 짧게 써 보시면 되도록 알립니다(AI 의 테스트가 사람의 확인을 대신하지는 않습니다)")
-    judged = None  # G7e1 새-상-1: 작업 단위 하나의 사람 확인은 회차 끝 batch 와 같은 판정(round_trial.judge_units)을 지난다 · 판정을 받지 못하면 받지 않고, 판정이 켜지지 않은 설치에서만 「판정 없이 받음」 표시와 함께 받는다
-    if unit and not round_level and a.result != TRIAL_RESULTS[1]:  # 고칠 것 있음 은 늘 사람 확인으로 세지 않는 쪽이라 판정을 부르지 않는다
-        heard = spoken_log.find_whole(a.project, a.record)
-        if heard:
-            import ai_judge
-            import round_trial
-            if ai_judge.enabled():
-                _, verdicts, unknown = round_trial.judge_units(a.project, max(r["n"] for r in heard), [unit])
-                if unknown:
-                    raise Stop(f"작업 단위 「{unit}」 의 써 본 말씀이 어떤 뜻이었는지 가르는 판정을 받지 못해 사람 확인으로 받지 않았습니다(판정을 받지 못하면 받지 않습니다)", round_trial.no_judge_text()[1])
-                if verdicts[unit] == "silent":
-                    raise Stop(f"그 말씀은 작업 단위 「{unit}」 을(를) 써 보셨다거나 고칠 것이 있다고 하신 말씀으로 보이지 않아 사람 확인으로 받지 않았습니다",
-                               f"사용자께 이 단위를 써 보셨는지 쉬운 말로 여쭙고, 써 보신 뒤 하신 말씀을 한 글자도 빼지 말고 다시 --record 에 적어 부릅니다. {ASK_RULE}")
-                judged = TRIAL_RESULTS[1] if verdicts[unit] == "fix" else TRIAL_RESULTS[0]
-                if judged == TRIAL_RESULTS[1]:
-                    a.result = judged  # 말씀이 고칠 것이 있다는 뜻이면 AI 가 확인함 을 골라도 확인으로 세지 않는다
-            else:
-                judged = ""  # 판정이 켜지지 않은 설치
+    judged = None  # G7e1 새-상-1: 작업 단위 하나의 사람 확인은 회차 끝 batch 와 같은 판정(round_trial.judge_units)을 지난다 · 사용자가 하지 않은 말을 써 본 기록으로 적지 않게 막는 쪽이라 Plan-결정장부(2026-12-09)에서도 그대로 둔다
+    if unit and not round_level and a.result != TRIAL_RESULTS[1] and heard_row:  # 고칠 것 있음 은 늘 사람 확인으로 세지 않는 쪽이라 판정을 부르지 않는다
+        import ai_judge
+        import round_trial
+        if ai_judge.enabled():
+            _, verdicts, unknown = round_trial.judge_units(a.project, heard_row["n"], [unit])
+            if unknown:
+                raise Stop(f"작업 단위 「{unit}」 의 써 본 말씀이 어떤 뜻이었는지 가르는 판정을 받지 못해 사람 확인으로 받지 않았습니다(판정을 받지 못하면 받지 않습니다)", round_trial.no_judge_text()[1])
+            if verdicts[unit] == "silent":
+                raise Stop(f"그 말씀은 작업 단위 「{unit}」 을(를) 써 보셨다거나 고칠 것이 있다고 하신 말씀으로 보이지 않아 사람 확인으로 받지 않았습니다",
+                           f"사용자께 이 단위를 써 보셨는지 쉬운 말로 여쭙고, 말씀 훅이 알린 〔결정 N〕 을 다시 --record 에 적어 부릅니다. {ASK_RULE}")
+            judged = TRIAL_RESULTS[1] if verdicts[unit] == "fix" else TRIAL_RESULTS[0]
+            if judged == TRIAL_RESULTS[1]:
+                a.result = judged  # 말씀이 고칠 것이 있다는 뜻이면 AI 가 확인함 을 골라도 확인으로 세지 않는다
+        else:
+            judged = ""  # 판정이 켜지지 않은 설치
     row = {"기록": a.record, "at": rework.stamp(), **({"사진으로 받음": True, "사진에서 본 것": a.seen.strip()} if photo else {})}  # 바뀐 뒤 다시 써 본 기록인지 견주므로 재확인 표시와 같은 정밀도(마이크로초)로 남긴다(회차 끝 리뷰 1 중-1)
+    if heard_row and heard_row.get("결정"):
+        row["결정"] = heard_row["결정"]
     if judged == TRIAL_RESULTS[0]:
         row["결과"] = judged  # 판정이 확인함 이라고 가른 기록(AI 가 고른 것이 아니다)
     elif judged == "":

@@ -158,6 +158,9 @@ def decide(text, project=None, transcript_path=None):
         unreadable.append("사용량 예산 안에서 맡기려면 「사용량 상한」 에 토큰 수가 있어야 합니다(「사용량 상한: 10만 토큰」 꼴 · 도구 호출 횟수만으로는 예산에서 얼마를 쓰는지 셀 수 없습니다)")
     if not missing and not unreadable and not covered and project and _records_words(project) and not os.path.exists(os.path.join(project, spoken_log.LOG_NAME)):
         return "ask", _unrecorded_permit_ask(text)  # G13b REQ-H01-57 · REQ-H01-09: 말씀을 쌓는 설치인데 말씀기록이 아직 없으면 「허락:」 칸이 가리킬 사용자 말씀이 없다 → 지어낸 허락이 지나가지 않고 사용자께 직접 묻는다
+    if project:
+        import word_match
+        del word_match.NOTICES[:]  # 이번 위임의 판정 알림만 아래에서 보인다
     if not missing and not unreadable and not covered and project:  # G12e REQ-H07-157 · REQ-H01-57: 「허락:」 칸이 사용자 말씀을 가리키고 그 말씀이 이 일을 맡겨도 좋다는 뜻인지 본다(예산이 허락을 겸하는 때는 예산 판정이 갈랐다)
         held = _permit_problem(text, project)
         if held:
@@ -167,6 +170,9 @@ def decide(text, project=None, transcript_path=None):
             over = usage_budget.over_text(project, int(lim["tokens"]), transcript_path)
             if over:
                 return "deny", over
+        if project:  # 위임 허락 판정이 「아님」 이었으면 막지 않되 그 알림을 AI 에게 보인다(독립 검토 M2: 표준 오류만으로는 훅에서 보이지 않음)
+            import word_match
+            return "allow", "\n".join(word_match.NOTICES)
         return "allow", ""
     what = (f"맡기는 글에 빠진 것: {' · '.join(missing)}." if missing else "") + (" " if missing and unreadable else "") + \
         (f"맡기는 글에서 읽을 수 없는 칸: {' / '.join(unreadable)}." if unreadable else "")

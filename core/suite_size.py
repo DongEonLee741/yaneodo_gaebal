@@ -194,7 +194,7 @@ def drop(project, old, reason, record):
         return "지우는 까닭(--reason)이 비어 있습니다"
     row, why = spoken_log.fresh_last(project, record)
     if row is None:
-        return f"--record 에 적은 말씀을 받지 않습니다 — {why}. 사용자께 무엇을 왜 지우는지 쉬운 말로 여쭙고 그 뒤 가장 나중에 하신 말씀을 그대로 적습니다"
+        return f"--record 에 적은 말씀을 받지 않습니다 — {why}. 사용자께 무엇을 왜 지우는지 쉬운 말로 여쭙고 말씀 훅이 알린 〔결정 N〕 을 적습니다"
     wrapup.append(project, SWAPS, {"종류": "버림", "옛 시험": _rel(project, old), "까닭": reason.strip(), "말씀": record})
     return ""
 

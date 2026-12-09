@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import re
+import sys
 import time
 from collections import namedtuple
 from datetime import datetime
@@ -309,7 +310,34 @@ def _ask(batch, again=False):
         return None  # 판정 결과의 줄 번호가 숫자가 아니면 None(판정 못 함)을 돌려준다
 
 
+# Plan-결정장부 단계 D(2026-12-09 사용자 결정 · 장치분류 셈.md 말씀 판정 16번 가운데 오판 11번): 판정은 막지 않고 보이기만 한다.
+# 막는 채로 두는 것 = 다섯 가지에 닿는 허락(위험 명령 · 배포 · 사용량 예산). 체험 말씀의 뜻 가르기(tried*)는 막는 판정이 아니라 부르는 쪽이 갈래를 고르는 데 쓰므로 그대로 돌려준다.
+STILL_BLOCKS = ("danger", "deploy", "budget", "tried", "tried_ok", "tried_fix")
+
+
+NOTICES = []  # 가장 최근 verify 가 알림으로 돌린 판정 글 — 쓰기 관문 · 단계 점검이 알림 글에 실어 AI 에게 보인다(표준 오류만으로는 훅에서 보이지 않음)
+
+
 def verify(project, claims):
+    """주장들을 말씀 원문 · 앞 AI 답과 대조한다 → Result 목록(같은 차례). STILL_BLOCKS 밖의 종류는 「아님」 · 「판정 못 함」 을 「맞음」 으로 돌려주고, 판정이 본 것은 알림으로 남긴다(표준 오류 · 말씀대조기록 · NOTICES)."""
+    out = []
+    del NOTICES[:]
+    for r in _judge(project, claims):
+        missing = r is not None and spoken_log.by_number(project, r.claim.n) is None  # 말씀기록에 없는 번호는 뜻 판정이 아니라 사실 확인이라 그대로 막는다(AI 가 말씀을 지어 적은 것)
+        if r is not None and r.status == "no" and not missing:  # 사용자 결정 은 여쭌 것보다 적게 답한 말씀에 대한 결정 — 아무것도 여쭙지 않은 때의 말씀이 「아님」 이면 그대로 막는다(독립 검토 H3)
+            import decision_ledger
+            missing = any(d.get("말씀") == r.claim.n and d.get("요청") == decision_ledger.FIRST for d in decision_ledger.current(project).values())
+        if r is not None and r.status in ("no", "unknown") and r.claim.kind not in STILL_BLOCKS and not missing:
+            seen = r.message or f"〔말씀 {r.claim.n}〕 의 뜻을 판정하지 못했습니다"
+            NOTICES.append(f"알림(막지 않음): 작은 AI 판정 — {seen}. 사용자께 「이렇게 알아들었습니다」 로 보이고, 틀렸다고 하시면 그 말씀대로 고칩니다.")
+            sys.stderr.write(NOTICES[-1] + "\n")
+            _log(project, r.claim, "", "알림만", seen)
+            r = Result(r.claim, "ok", "", r.said)
+        out.append(r)
+    return out
+
+
+def _judge(project, claims):
     """주장들을 말씀 원문 · 앞 AI 답과 대조한다 → Result 목록(같은 차례). 없는 번호는 모델을 부르지 않고 no."""
     results = [None] * len(claims)
     todo = []
@@ -551,7 +579,8 @@ def gate(project, target, old, new):
         held = ask_once(project, f"waiver:{target}:" + "|".join(sorted(r.claim.item for r in unknown if r.claim.kind == "waiver")), [r for r in unknown if r.claim.kind == "waiver"])
         if held:
             return held, ""
-    return (block_text(bad) if bad else ""), (unchecked_text(unknown) if unknown and not bad else "")
+    notes = ([unchecked_text(unknown)] if unknown and not bad else []) + ([] if bad else list(NOTICES))
+    return (block_text(bad) if bad else ""), "\n".join(notes)
 
 
 STAGE_FILES = {"구상": ("구상요약.md", "구상기록.md"), "사람용 명세": ("사람용명세.md",), "설계 계획": ("설계계획.md",)}
@@ -579,4 +608,4 @@ def stage_check(project, stage):
     held = ask_once(project, f"waiver:{stage}:" + "|".join(sorted(r.claim.item for r in waivers)), waivers) if waivers and not bad else ""  # G12e REQ-H04-27
     if held:
         problems.append(held)
-    return problems, ([unchecked_text(unknown)] if unknown else [])
+    return problems, ([unchecked_text(unknown)] if unknown else []) + list(NOTICES)

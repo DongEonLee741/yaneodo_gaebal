@@ -188,6 +188,14 @@ if __name__ == "__main__":
             import error_log
             error_log.note(__name__, _err)
         notes = [CITE_NOTE.format(n=number)] if number else []
+        try:  # Plan-결정장부: 위 append 가 결정 장부에 적은 줄을 AI 에게 알린다
+            import decision_ledger
+            receipt = decision_ledger.receipt([r for r in decision_ledger.read(PROJECT) if number and r.get("말씀") == number])
+            if receipt:
+                notes.append(receipt)
+        except Exception as _err:  # 못 써도 말씀은 막지 않는다
+            import error_log
+            error_log.note(__name__, _err)
         bug, bug_lexical = False, False
         try:  # 4회차 F5e 상-2 · 중-4: 실제 오류를 알리는 말씀은 버그 절차로 이끌고 신고를 남긴다(코드를 고치기 전에 버그를 열게 한다 · 판정의 bug_report 칸이 먼저, 없으면 낱말)
             import bug_fix

@@ -78,7 +78,7 @@ def record_problems(project, text, before=None):
     return out
 
 
-def build_index(text, fills=None):
+def build_index(text, fills=None, ledger=None):
     """결정 기록 글 → 결정 색인 글(읽기만 한다). 칸은 기록에서 그대로 옮기고, 기록에 없는 칸은 「기록에 없음」(fills = {줄 번호: {칸: 값}} 이 있으면 AI 가 채운 값으로 〈AI〉 표시를 단다)."""
     fills = fills or {}
     out = ["# 결정 색인", "", "결정기록.md 에서 만든 읽기용 색인입니다. 칸은 기록에서 그대로 옮겼고, 기록에 없는 칸은 「기록에 없음」, AI 가 채운 칸은 〈AI〉 표시가 붙습니다.", ""]
@@ -93,6 +93,10 @@ def build_index(text, fills=None):
             else:
                 cols.append(f"{f}: {record_fields.NOT_FOUND}")
         out.append(f"- {body} 〔{' | '.join(cols)}〕")
+    if ledger:  # Plan-결정장부: 말씀 훅이 적은 사용자 결정(결정마다 가장 나중 줄 · 표 줄이라 위 기록 줄 대조에 섞이지 않는다)
+        out += ["", "## 결정 장부(결정장부.jsonl · 말씀 훅이 적음)", "", "| 결정 | 상태 | 요청 | 말씀 | 날짜 |", "|---|---|---|---|---|"]
+        cell = lambda v: " ".join(str(v).replace("|", "/").split())[:120]
+        out += [f"| {r['결정']} | {r.get('상태', '')} | {cell(r.get('요청', ''))} | {r.get('말씀', '')}: {cell(r.get('원문', ''))} | {r.get('정한 날', '')} |" for r in ledger]
     return "\n".join(out) + "\n"
 
 
@@ -196,7 +200,9 @@ def main(argv):
         gave = [(n, c) for n, d in fills.items() for c in d if cells(lines[n - 1])[1].get(c)]
         if gave:
             return 2, "기록에 이미 있는 칸은 AI 가 바꾸지 않습니다: " + " · ".join(f"{n}번 {c}" for n, c in gave)
-        return 0, build_index(text, fills).rstrip("\n")
+        import decision_ledger
+        decision_ledger.sync(a.project)
+        return 0, build_index(text, fills, list(decision_ledger.current(a.project).values())).rstrip("\n")
     found = record_problems(a.project, text, _git_text(a.project, "HEAD:./" + RECORD)) + index_problems(a.project, text, _read(a.project, INDEX))
     if found:
         return 1, f"결정 기록 · 색인 확인: 문제 {len(found)}\n" + "\n".join("- " + f for f in found) + "\n할 일: " + HOW

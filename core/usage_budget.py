@@ -339,7 +339,7 @@ def main(argv=None):
     import spoken_log
     row, why = spoken_log.fresh_last(a.project, a.record, item=("예산",))  # 결함 5: 앞서 예산을 정하신 말씀도 받는다(금액은 아래 confirm 이 대조)
     if row is None:
-        sys.stderr.write(f"하지 않았습니다: {why}.\n할 일: 사용자께 예산을 쉬운 말로 여쭙고(얼마까지 쓰는지), 가장 나중에 하신 말씀을 한 글자도 빼지 말고 --record 에 적습니다.\n")
+        sys.stderr.write(f"하지 않았습니다: {why}.\n할 일: 사용자께 예산을 쉬운 말로 여쭙고(얼마까지 쓰는지), 말씀 훅이 알린 〔결정 N〕 을 --record 에 적습니다.\n")
         return 1
     ok, why = confirm(a.project, got["tokens"], row["n"])
     if not ok:

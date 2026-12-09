@@ -123,7 +123,7 @@ def release(project, rid, record):
     if not (record or "").strip() or not os.path.exists(os.path.join(project, "말씀기록.jsonl")):
         return "풀어도 된다는 사용자 말씀(--record)이 없습니다(경계를 푸는 것은 사용자가 정합니다)"
     import spoken_log
-    heard, why = spoken_log.fresh_last(project, record, after_at=rule.get("at"))  # 경계를 정한 뒤 하신 마지막 말씀만 받는다(회차 끝 리뷰 2 중-2)
+    heard, why = spoken_log.fresh_last(project, record, after_at=rule.get("at"), last=True)  # 경계를 정한 뒤 하신 마지막 말씀만 받는다(회차 끝 리뷰 2 중-2 · 사용자가 정한 보호를 푸는 일이라 결정 장부에서도 위험 명령처럼 가장 나중 말씀만)
     if heard is None:
         return f"풀어도 된다는 사용자 말씀이 아닙니다 — {why}(경계를 푸는 것은 사용자가 정합니다)"
     rule["풂"] = {"기록": record, "at": datetime.now().isoformat(timespec="seconds")}
@@ -144,7 +144,7 @@ def reset(project, record):
         import error_log  # 뜻밖의 오류는 실행 중 오류기록에 남긴다(REQ-H07-71 · 깨진 파일은 남기고 없는 파일은 넘어간다)
         error_log.note_broken("boundary:reset", _err, project)
         broke = None
-    heard, why = spoken_log.fresh_last(project, record, after_at=broke)
+    heard, why = spoken_log.fresh_last(project, record, after_at=broke, last=True)  # 경계를 모두 지우는 일이라 가장 나중 말씀만(결정 장부 · 다섯 가지 「지우기」)
     if heard is None:
         return why
     src = os.path.join(project, BOUNDARY_FILE)

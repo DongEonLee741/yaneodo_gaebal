@@ -1055,7 +1055,7 @@ def cmd_drop(a):
     heard, reason = spoken_log.fresh_last(a.project, record, after_n=asks[-1].get("말씀 번호"))
     if heard is None:
         raise Stop(f"버림 요청 뒤에 받은 말씀이 아닙니다 — {reason}",
-                   "버림 요청을 남기고 사용자께 여쭌 다음, 그 뒤 가장 나중에 하신 말씀을 한 글자도 빼지 말고 --record 에 적어 다시 부르십시오(말씀하지 않으셨다면 먼저 여쭙습니다)")
+                   "버림 요청을 남기고 사용자께 여쭌 다음, 말씀 훅이 알린 〔결정 N〕 을 --record 에 적어 다시 부르십시오(말씀하지 않으셨다면 먼저 여쭙습니다)")
     append(a.project, {"event": "drop", "버그": a.bug, "까닭": why, "말씀": record, "말씀 번호": heard["n"]})
     print(f"버그 {a.bug} 를 버렸습니다(사용자 말씀: {record}). 이제 저장(git commit)할 수 있습니다. 재현 시험 파일을 만들어 두었다면 남길지는 선생님과 정합니다. 버린 버그는 progress.py report 에 「버린 버그」로 나옵니다.")
     return 0

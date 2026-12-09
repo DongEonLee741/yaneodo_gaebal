@@ -105,7 +105,8 @@ def cmd_list(project, rnd):
             print(f"  {i}. 「{u}」: {how.get(u) or '(써 보는 방법을 작업단위설명.csv 에 적지 않았습니다)'}")
         n = len(_read(project, LIST)) + 1
         _append(project, LIST, {"목록 번호": n, "회차": str(rnd), "작업 단위": ready, "말씀 번호": spoken_log.latest_n(project), "at": datetime.now().isoformat(timespec="seconds")})
-        print(f"사용자께서 써 보신 뒤 하신 말씀을 한 글자도 빼지 말고 `python <프레임워크 폴더>/core/round_trial.py batch --round {rnd} --record \"<말씀>\" --project .` 로 남깁니다 — 작업 단위마다 그 말씀에 이어진 기록이 남습니다. 글 대신 써 본 화면 사진을 보내셔도 됩니다(그때는 말씀 훅이 알려 주는 표시 글을 --record 에, 사진에서 읽은 것을 --seen 에 적습니다).")
+        print(f"이 목록을 보인 답 끝에 아래 결정 요청 줄을 그대로 넣습니다(작업 단위 이름이 들어 있어야 말씀이 그 단위들의 결정으로 장부에 적힙니다):\n"
+              f"결정 요청: 회차 {rnd} 의 써 보실 것(" + " · ".join(f"「{u}」" for u in ready) + ")을 써 보셨는지(어땠는지)\n말씀을 받으면 말씀 훅이 결정 장부에 적은 번호로 `python <프레임워크 폴더>/core/round_trial.py batch --round {rnd} --record \"〔결정 N〕\" --project .` 를 부릅니다 — 작업 단위마다 그 말씀에 이어진 기록이 남습니다. 글 대신 써 본 화면 사진을 보내셔도 됩니다(그때는 말씀 훅이 알려 주는 표시 글을 --record 에, 사진에서 읽은 것을 --seen 에 적습니다).")
     if ai_first:
         print("먼저 할 일: " + " · ".join(f"「{u}」" for u in ai_first) + " 은(는) AI 사용성 테스트가 없어 목록에 넣지 않았습니다(`progress.py usability-run <작업 단위> --file <파일>` 을 먼저 합니다).")
     if risky:
@@ -168,7 +169,7 @@ def cmd_batch(project, rnd, record, seen=""):
         return _refuse("이 목록의 써 본 말씀은 이미 받았습니다", "고친 뒤 다시 써 보시게 할 때는 `round_trial.py list` 로 새 목록을 만듭니다")
     row, why = spoken_log.fresh_last(project, record, after_n=shown.get("말씀 번호"))
     if row is None:
-        return _refuse(why, f"목록을 보인 뒤 사용자께서 하신 가장 나중 말씀을 한 글자도 빼지 말고 --record 에 적습니다(AI 가 말씀을 지어 적지 않습니다)")
+        return _refuse(why, f"목록을 보인 답 끝에 「결정 요청: 회차 {rnd} 의 써 보실 것을 써 보셨는지(어땠는지)」 줄을 넣고, 받은 〔결정 N〕 을 --record 에 적습니다(AI 가 말씀을 지어 적지 않습니다)")
     photo = spoken_log.is_photo(row)  # 글 없이 써 본 화면 사진만 보내신 말씀: AI 가 사진에서 읽은 것을 판정에 함께 보내고 기록에 표시한다
     if photo:
         if not seen.strip():
@@ -177,6 +178,7 @@ def cmd_batch(project, rnd, record, seen=""):
     units = list(shown.get("작업 단위") or [])
     # G7d 새-상-3 · 새-중-2: 말씀 하나가 작업 단위마다 무엇이었는지(확인함 · 고칠 것 있음 · 말하지 않음)를 묶음 판정 한 번에 가른다 · 결과를 AI 가 고르는 인자는 없다 · 판정을 받지 못하면 받지 않는다(G7e1: 옛 길 user-trial --unit 도 같은 judge_units 를 지난다)
     lead, verdicts, unknown = judge_units(project, row["n"], units, f"회차 {rnd} 의 작업 단위 {' · '.join(units)}")
+    # Plan-결정장부(2026-12-09): 이 판정은 사용자가 하지 않은 말을 써 본 기록으로 적지 않게 막는 쪽이라 그대로 둔다(써 봤다는 말이 아님 · 판정 못 함 · 말하지 않은 단위 = 남기지 않음).
     if lead.status == "no":
         return _refuse(word_match._message(word_match.Claim("tried", row["n"], f"회차 {rnd} 의 작업 단위 {' · '.join(units)}"), record), word_match.HOW["tried"])
     if unknown:
@@ -196,7 +198,8 @@ def cmd_batch(project, rnd, record, seen=""):
         if u not in usability.units_done(project):
             skipped.append(u)
             continue
-        entry = {"기록": record, "at": rework.stamp(), "작업 단위": u, "새 요소만": True, "회차": str(rnd), "일괄": True, "말씀 번호": row["n"], "목록 번호": shown.get("목록 번호"), "결과": progress.TRIAL_RESULTS[1] if bad else progress.TRIAL_RESULTS[0]}
+        entry = {"기록": record, "at": rework.stamp(), "작업 단위": u, "새 요소만": True, "회차": str(rnd), "일괄": True, "말씀 번호": row["n"], "목록 번호": shown.get("목록 번호"), "결과": progress.TRIAL_RESULTS[1] if bad else progress.TRIAL_RESULTS[0],
+                 **({"결정": row["결정"]} if row.get("결정") else {})}
         if photo:
             entry.update({"사진으로 받음": True, "사진에서 본 것": seen.strip()})
         _append(project, progress.USER_FIX if bad else progress.USER_TRIAL, entry)

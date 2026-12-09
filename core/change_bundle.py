@@ -473,7 +473,7 @@ def cmd_approve(project, record):
     else:
         row, why = spoken_log.fresh_last(project, record, after_n=shown.get("말씀 번호") or 0)
         if row is None:
-            return _refuse(why, "바뀐 곳을 보인 뒤에 사용자께서 하신 가장 나중 말씀을 한 글자도 빼지 말고 --record 에 적습니다(AI 가 말씀을 지어 적지 않습니다)")
+            return _refuse(why, "바뀐 곳을 보이며 「결정 요청:」 줄로 여쭙고, 말씀 훅이 알린 〔결정 N〕 을 --record 에 적습니다(AI 가 말씀을 지어 적지 않습니다)")
     targets = _targets(sp, changed)
     done = []
     for target in targets:

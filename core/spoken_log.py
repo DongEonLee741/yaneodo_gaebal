@@ -78,6 +78,12 @@ def append(project, text, judged=None, before=""):
             import error_log  # 뜻밖의 오류는 실행 중 오류기록에 남긴다(REQ-H07-71 · 깨진 파일은 남기고 없는 파일은 넘어간다)
             error_log.note_broken("spoken_log:append", _err, project)
             pass
+    try:  # Plan-결정장부: 앞 답의 결정 요청에 이 말씀을 묶어 결정 장부에 적는다(말씀을 쌓는 길이 하나라 장부를 쓰는 길도 하나)
+        import decision_ledger
+        decision_ledger.heard(project, n, text, before or "")
+    except Exception as _err:  # 못 써도 말씀은 쌓였다
+        import error_log
+        error_log.note_broken("spoken_log:append:ledger", _err, project)
     return n
 
 
@@ -172,6 +178,11 @@ def cited(project, record):
     shortcut: 번호만 적은 기록 파일에는 말씀 글이 아니라 번호가 남는다(글은 말씀기록.jsonl 의 그 번호), 고칠 때 = 기록에 글이 함께 있어야 하는 보고가 생길 때."""
     m = CITE.fullmatch(record.strip()) if isinstance(record, str) else None
     row = by_number(project, int(m.group(1))) if m else None
+    d = re.fullmatch(r"〔\s*결정\s*(\d+)\s*〕", record.strip()) if isinstance(record, str) and not m else None
+    if d:  # 〔결정 N〕 도 그 결정의 말씀으로 읽는다(독립 검토 M3: 배포 단계가 〔결정 N〕 을 못 읽고 다시 〔결정 N〕 을 적으라고 안내함)
+        import decision_ledger
+        got = decision_ledger.current(project).get(int(d.group(1)))
+        row = by_number(project, got.get("말씀")) if got and got.get("상태") == "유효" else None
     return row["text"] if row else record
 
 
@@ -266,30 +277,9 @@ def names_item(text, item):
     return False
 
 
-def fresh_last(project, record, after_n=None, after_at=None, item=None):
-    """→ (말씀 한 줄 또는 None, 안 되는 까닭 글). 「사용자가 이 일을 정했다」로 받으려면 record 가 ① 말씀기록의 말씀과 통째로 같고(날짜 · 말한 사람 표시 · 따옴표는 됨 · 조각은 안 됨)
-    ② 그 관문이 생긴 뒤에 나왔고(after_n = 이 번호보다 뒤의 말씀 · after_at = 이 시각보다 늦거나 같은 말씀 · 둘 다 주면 둘 다) ③ 말씀기록의 마지막 말씀이어야 한다(그 사이에 다른 말씀이 끼었으면 다시 여쭙는다).
-    옛 말씀(「네」 · 「좋아요」)을 골라 적어 AI 혼자 지나가는 길을 막는다(회차 끝 리뷰 2 상-2 · 중-2).
-    shortcut: 말씀이 그 일을 허락하는 뜻인지는 못 본다(사용자의 말씀 하나가 마지막으로 와 있는지까지만 봄), 고칠 때 = 작은 AI 판정으로 뜻을 가를 때."""
-    if not isinstance(record, str) or not record.strip():
-        return None, "사용자 말씀(--record)이 비어 있습니다"
-    rows = read(project)
-    if not rows:
-        return None, "말씀기록에 사용자 말씀이 없습니다(AI 가 지어 적지 않습니다 · 사용자께 여쭙습니다)"
-    heard = find_labeled_whole(project, record)
-    if not heard:
-        return None, "--record 에 적은 말씀이 말씀기록의 어느 말씀과도 통째로 같지 않습니다(사용자께서 하신 말씀을 한 글자도 빼지 말고 그대로 적습니다) · 옮겨 적는 대신 「〔말씀 N〕」 처럼 그 말씀의 번호만 적어도 됩니다"
-    last = max(rows, key=lambda r: r["n"])
-    if last["n"] not in {r["n"] for r in heard} and item:  # 결함 5(2026-12-07 사용자 「넓힙니다」): 앞서 미리 하신 말씀도 이 항목을 가리키면 받는다(항목을 안 가리키는 옛 「네」는 그대로 막힘)
-        named = [r for r in heard if names_item(r.get("text"), item)]
-        if named:
-            last = max(named, key=lambda r: r["n"])
-    if last["n"] not in {r["n"] for r in heard}:
-        return None, "그 말씀 뒤에 사용자께서 다른 말씀을 하셨습니다 — 가장 나중에 하신 말씀이 아니라서 받지 않습니다(이 일을 다시 여쭙고, 새로 받은 말씀을 그대로 적습니다)"
-    if isinstance(after_n, int) and last["n"] <= after_n:
-        return None, "그 말씀은 이 일을 여쭙기 전에 하신 말씀입니다(옛 말씀으로는 정해지지 않습니다 · 이 일을 사용자께 쉬운 말로 여쭙고, 그 뒤에 받은 말씀을 적습니다)"
-    if after_at is not None:
-        start, said = _when(after_at), _when(last.get("at"))
-        if start is not None and (said is None or said < start):
-            return None, "그 말씀은 이 일이 생기기 전에 하신 말씀입니다(옛 말씀으로는 정해지지 않습니다 · 이 일을 사용자께 쉬운 말로 여쭙고, 그 뒤에 받은 말씀을 적습니다)"
-    return last, ""
+def fresh_last(project, record, after_n=None, after_at=None, item=None, last=False):
+    """→ (말씀 한 줄 모양의 dict 또는 None, 안 되는 까닭 글). 「사용자가 이 일을 정했다」로 받는 곳 — 결정 장부(core/decision_ledger.py)를 찾아본다(Plan-결정장부 단계 C · 2026-12-09 사용자 결정).
+    받는 것 = 말씀 훅이 앞 답의 결정 요청에 묶어 장부에 적은 유효한 결정 가운데 record(〔결정 N〕 또는 그 말씀)가 가리키는 것 · after_n · after_at 뒤에 받은 것 · item 을 주면 그 항목을 가리키는 것.
+    가장 나중 말씀인지는 보지 않는다(옛 판의 그 거절 5번이 모두 절차 막힘이었음 · 장치분류 셈.md)."""
+    import decision_ledger
+    return decision_ledger.lookup(project, record, after_n=after_n, after_at=after_at, item=item, last=last)

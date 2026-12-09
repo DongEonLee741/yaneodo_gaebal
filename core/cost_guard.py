@@ -310,7 +310,7 @@ def main(argv=None):
             return 1
         row, why = spoken_log.fresh_last(a.project, a.approval, after_n=found.get("proposed_n"))  # 통째로 · 제안 뒤 · 마지막 말씀(조각으로는 받지 않는다)
         if row is None:
-            sys.stderr.write(f"하지 않았습니다: {why}.\n할 일: 사용자께 이 명령을 비용 목록에 넣어도 되는지 쉬운 말로 여쭙고, 그 뒤 가장 나중에 하신 말씀을 한 글자도 빼지 말고 --approval 에 적습니다.\n")
+            sys.stderr.write(f"하지 않았습니다: {why}.\n할 일: 사용자께 이 명령을 비용 목록에 넣어도 되는지 쉬운 말로 여쭙고, 말씀 훅이 알린 〔결정 N〕 을 --approval 에 적습니다.\n")
             return 1
         found["approved"] = a.approval.strip()
         _save(a.project, data)

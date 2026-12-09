@@ -52,7 +52,7 @@ def _pick(project, saying, record):
         record = row["text"]
     else:
         record = record or ""
-    return spoken_log.fresh_last(project, record)
+    return spoken_log.fresh_last(project, record, last=True)
 
 
 def _load(project):

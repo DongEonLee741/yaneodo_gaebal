@@ -1183,7 +1183,7 @@ def cmd_risk_clear(a):
     marked = [r for r in read(a.project) if r.get("event") == "risk" and r.get("작업") == a.task]  # 위험 표시를 한 뒤에 하신 마지막 말씀이어야 한다(회차 끝 리뷰 2 중-2 같은 갈래)
     row, why = spoken_log.fresh_last(a.project, a.record or "", after_at=marked[-1].get("at") if marked else None)
     if row is None or not os.path.exists(os.path.join(a.project, spoken_log.LOG_NAME)):
-        raise Stop(f"위험 표시를 푸는 것은 사용자의 말씀이 있어야 합니다 — {why}", "사용자께 이 작업이 위험 예외가 아닌지 쉬운 말로 여쭙고, 그 뒤 가장 나중에 하신 말씀을 그대로 --record 에 적으십시오")
+        raise Stop(f"위험 표시를 푸는 것은 사용자의 말씀이 있어야 합니다 — {why}", "사용자께 이 작업이 위험 예외가 아닌지 쉬운 말로 여쭙고, 말씀 훅이 알린 〔결정 N〕 을 --record 에 적으십시오")
     append(a.project, {"event": "risk-clear", "작업": a.task, "말씀": a.record.strip()})
     print(f"작업 {a.task} 의 위험 예외 표시를 풀었습니다(사용자 말씀을 기록했습니다).")
     return 0
