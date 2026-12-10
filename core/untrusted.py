@@ -19,6 +19,7 @@ WEB_TOOLS = {"WebFetch", "WebSearch"}
 BROWSER_SERVER = re.compile(r"browser|chrome|playwright|puppeteer|devtools|firecrawl|fetch|brave|tavily|exa|scrape|crawl", re.I)
 BROWSER_READ = re.compile(r"get_page_text|read_page|navigate|snapshot|screenshot|find|read_network|read_console|fetch|search|scrape|crawl|extract|text|content|evaluate|javascript|batch|open", re.I)
 MCP_WRITE = re.compile(r"^(send|post|create|update|publish|write|delete|upload|reply|comment|submit|share|invite|edit|merge|push|form_input|file_upload)", re.I)
+LOCAL_APP = {"ccd_turn", "ccd_view"}  # 앱 화면 안에서만 바뀌는 도구(작업 목록 · 창 배치): 바깥으로 나가는 것이 없다(2026-12-10 ⑧)
 DOWNLOAD = {"curl", "wget", "invoke-webrequest", "iwr", "invoke-restmethod", "irm"}
 WRITE_FLAGS = re.compile(r"(?:^|\s)(?:(?i:-X\s*(?:POST|PUT|PATCH|DELETE)|--request\s+(?:POST|PUT|PATCH|DELETE)|--data\S*|--form\S*|--upload-file|-Method\s+(?:Post|Put|Patch|Delete)|-Body)|-d|-F|-T)\b")  # 짧은 깃발 -d · -F · -T 는 대소문자를 가린다(curl -f 는 실패 때 오류만 내는 읽기 깃발)
 MAIL = {"mail", "mailx", "sendmail", "msmtp", "ssmtp", "sendemail", "mutt"}
@@ -95,7 +96,7 @@ def reads_untrusted(tool, tool_input, command):
 
 def sensitive(tool, tool_input, command):
     """→ "바깥에 반영" | "비밀 자료" | ""."""
-    if isinstance(tool, str) and tool.startswith("mcp__") and MCP_WRITE.match(tool.split("__")[-1]):
+    if isinstance(tool, str) and tool.startswith("mcp__") and MCP_WRITE.match(tool.split("__")[-1]) and tool.split("__")[1] not in LOCAL_APP:
         return "바깥에 반영하는 일(글 쓰기 · 보내기)"
     if tool in ("Read", "Grep"):
         path = str((tool_input or {}).get("file_path") or (tool_input or {}).get("path") or "").replace("\\", "/").rsplit("/", 1)[-1]

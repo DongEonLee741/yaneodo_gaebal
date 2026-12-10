@@ -167,9 +167,12 @@ def cmd_batch(project, rnd, record, seen=""):
     taken = [r for name in (progress.USER_TRIAL, progress.USER_FIX) for r in _read(project, name) if r.get("목록 번호") == shown.get("목록 번호")]
     if taken:
         return _refuse("이 목록의 써 본 말씀은 이미 받았습니다", "고친 뒤 다시 써 보시게 할 때는 `round_trial.py list` 로 새 목록을 만듭니다")
-    row, why = spoken_log.fresh_last(project, record, after_n=shown.get("말씀 번호"))
+    after = shown.get("말씀 번호")  # 2026-12-10: 목록을 만들기 직전에 하신 「써 봤습니다」 도 받는다(목록이 그 말씀 뒤에 만들어져 거절됨)
+    row, why = spoken_log.fresh_last(project, record, after_n=after - 1 if isinstance(after, int) else after)
     if row is None:
         return _refuse(why, f"목록을 보인 답 끝에 「결정 요청: 회차 {rnd} 의 써 보실 것을 써 보셨는지(어땠는지)」 줄을 넣고, 받은 〔결정 N〕 을 --record 에 적습니다(AI 가 말씀을 지어 적지 않습니다)")
+    if any(r.get("말씀 번호") == row["n"] for name in (progress.USER_TRIAL, progress.USER_FIX) for r in _read(project, name)):
+        return _refuse("그 말씀은 앞 목록의 써 본 말씀으로 이미 받았습니다", "고친 뒤 다시 써 보시게 하고, 새로 하신 말씀을 받습니다")
     photo = spoken_log.is_photo(row)  # 글 없이 써 본 화면 사진만 보내신 말씀: AI 가 사진에서 읽은 것을 판정에 함께 보내고 기록에 표시한다
     if photo:
         if not seen.strip():
@@ -204,6 +207,8 @@ def cmd_batch(project, rnd, record, seen=""):
             entry.update({"사진으로 받음": True, "사진에서 본 것": seen.strip()})
         _append(project, progress.USER_FIX if bad else progress.USER_TRIAL, entry)
         kept.append(u)
+    if fine:  # 2026-12-10 사용자 결정: 괜찮다고 하신 단위의 사람 체험 요구는 이 말씀 하나로 확인한다(요구마다 다시 여쭙지 않음)
+        progress.unit_word_pass(project, fine, f"결정 {row['결정']}" if row.get("결정") else f"말씀 {row['n']}")
     if photo and (fine or fix):
         print("사진으로 받은 기록입니다(사용자의 글이 아니라 AI 가 사진에서 읽은 것으로 갈랐습니다 — 답에 무엇을 읽었는지 한 줄로 알립니다).")
     if fine:

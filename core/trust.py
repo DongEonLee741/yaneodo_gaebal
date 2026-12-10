@@ -138,7 +138,7 @@ def classify(row, judgement, code_ok, runs=None):
     if not passed_result(row.get("결과")):
         word = result_word(row.get("결과"))
         return UNCONFIRMED, {"실패": "실패(검증 결과가 실패입니다)", "넘어감": "넘어감(확인 못 한 채 넘어갔습니다)", "실행 안 함": "실행 안 함(아직 확인하지 않았습니다)"}[word]
-    if (row.get("확인 방법") or "").strip() == HUMAN and (row.get("확인 주체") or "").strip() == HUMAN:  # 리뷰 1 상-3: AI 시험으로 정한 요구에 AI 가 방법만 「사람 체험」으로 적어 사람 확인을 만들지 못한다
+    if (row.get("확인 방법") or "").strip() == HUMAN and ((row.get("확인 주체") or "").strip() == HUMAN or (judgement or {}).get("결과") == UNJUDGED):  # 2026-12-10 ⑦: 판정 못 한 AI 요구는 사람 체험으로 확인받는다  # 리뷰 1 상-3: AI 시험으로 정한 요구에 AI 가 방법만 「사람 체험」으로 적어 사람 확인을 만들지 못한다
         return PERSON, ""
     if judgement is not None and (judgement.get("결과") or "").strip() == UNJUDGED:  # T2-F06 REQ-H08-132: 판정을 못 했으면 시험 통과 기록이 있어도 통과가 아니라 확인 못 함
         return UNCONFIRMED, "판정(만들지 않은 AI 가 판정하지 못했습니다 · " + ((judgement.get("까닭") or "").strip() or "까닭이 적혀 있지 않습니다") + ")"

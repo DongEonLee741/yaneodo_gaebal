@@ -610,6 +610,13 @@ def only_human_trial_left(a, task_row):
                               and (not needs_both(p) or p.get("요구 번호") in machine_ok) for p in left)
 
 
+def unjudged(project, req):
+    """만들지 않은 AI 의 마지막 판정이 「판정 못 함」 인 요구인가 — 흉내 화면으로 잴 수 없는 요구(서버에서만 되는 것 등)는 사람 체험으로 확인받는다(2026-12-10 ⑦)."""
+    import trust
+    last = trust.last_per_req(trust.read_jsonl(os.path.join(project, trust.JUDGEMENTS))).get(req)
+    return bool(last) and (last.get("결과") or "").strip() == "판정 못 함"
+
+
 def check_who_checks(a, row):
     """확인 주체가 사람 체험인 요구는 AI 시험으로 통과를 적지 못하고(REQ-H08-17), 사람 체험은 사용자 말씀이 있어야 한다. 기계와 사람이 둘 다 든 요구는 기계 시험 통과가 먼저 있어야 사람 체험 통과를 적는다."""
     if a.method == "사람 체험" and a.result == "통과" and needs_both(row) and not any(r.get("요구") == a.req for r in read_jsonl(a, MACHINE_PASS)):
@@ -619,7 +626,7 @@ def check_who_checks(a, row):
         raise Stop(f"{a.req} 은 사람이 직접 체험해서 확인할 요구라 AI 시험으로 통과를 적지 못합니다",
                    "사람 확인이 필요한 요구입니다. 사용자께 써 보시게 하고, 하신 말씀을 --method 사람 체험 --record <말씀> 으로 적습니다(못 하시면 skip)")
     if a.method == "사람 체험":
-        if (row.get("확인 주체") or "").strip() != "사람 체험":  # 리뷰 1 상-3: 확인 주체가 AI 시험인 요구에 AI 가 방법만 사람 체험으로 적어 사람 확인을 만들지 못한다
+        if (row.get("확인 주체") or "").strip() != "사람 체험" and not unjudged(a.project, a.req):  # 리뷰 1 상-3: 확인 주체가 AI 시험인 요구에 AI 가 방법만 사람 체험으로 적어 사람 확인을 만들지 못한다
             raise Stop(f"{a.req} 은 확인 주체가 「{(row.get('확인 주체') or '').strip() or '비어 있음'}」인 요구라 확인 방법을 「사람 체험」으로 적지 못합니다",
                        "AI 시험으로 확인하거나, 정말 사람이 확인할 요구면 검증 계획(verify-plan)에서 확인 주체를 바꾸고 사용자께 보인 뒤 부르십시오")
         check_record(a, a.record, "사람 체험 결과는 사용자께서 하신 말씀이 있어야 적습니다.")  # 항목을 넘기지 않으면 장부가 여쭌 결정의 가장 나중 말씀만 받는다(독립 검토 H1 · H2)
@@ -683,6 +690,57 @@ def cmd_verify(a):
     if a.result == "통과" and os.path.exists(path_in(a, LEDGER)):  # G4: 통과를 적은 때의 파일 지문 — 뒤에 파일이 바뀌면 changed 없이도 재확인 대상이 된다
         auto_watch.remember(a.project, read_table(path_in(a, LEDGER))[2], [a.req], split_ids)
     return 0
+
+
+def restore_after_full_run(project, at):
+    """전체 시험이 다시 통과하면, 파일이 바뀌어 재확인 대상이 된 AI 시험 요구의 통과를 되살린다(2026-12-10 ⑤ · 하나씩 verify 를 다시 부르던 일).
+    되살리지 않는 것: 사람 체험 요구(다시 써 보셔야 함) · 이전 결과가 통과가 아니었던 요구 · 흉내 낸 환경의 통과. → 되살린 요구 번호 목록."""
+    a = argparse.Namespace(project=project)
+    if not (os.path.exists(path_in(a, PLAN)) and os.path.exists(path_in(a, LEDGER))):
+        return []
+    head, fields, rows = read_table(path_in(a, PLAN))
+    back = []
+    for row in rows:
+        res = str(row.get("결과") or "")
+        old = res.split("이전 결과: ", 1)[1] if res.startswith(rework.MARK) and "이전 결과: " in res else ""
+        if old.startswith("통과") and "흉내" not in old and row.get("확인 방법") == "AI 시험" and row.get("확인 주체") != "사람 체험":
+            row["결과"] = f"통과 · 증거 시험실행기록.jsonl {at} · 재확인 대상이었으나 전체 시험이 다시 통과함"
+            back.append((row.get("요구 번호") or "").strip())
+    if back:
+        write_table(path_in(a, PLAN), head, fields, rows)
+        auto_watch.remember(project, read_table(path_in(a, LEDGER))[2], back, split_ids)
+        print(f"전체 시험이 다시 통과해 재확인 대상이던 AI 시험 요구 {len(back)}개의 통과를 되살렸습니다: {' · '.join(back)}")
+    return back
+
+
+def unit_word_pass(project, units, evidence):
+    """회차 써 보기에서 괜찮다고 하신 작업 단위의 사람 체험 요구를 그 말씀 하나로 통과로 적는다(2026-12-10 선생님 결정).
+    빼는 것: 이미 통과 · 완료인 요구 · 기계 시험도 필요한데 그 통과가 없는 요구(뺀 것은 까닭과 함께 알린다). 위험 예외 작업의 단위는 써 볼 목록에 들지 않아 여기 오지 않는다(round_trial._classify)."""
+    a = argparse.Namespace(project=project)
+    if not (os.path.exists(path_in(a, PLAN)) and os.path.exists(path_in(a, LEDGER))):
+        return []
+    tasks = [r for r in read_table(path_in(a, LEDGER))[2] if unit_of(r) in units]
+    machine_ok = {r.get("요구") for r in read_jsonl(a, MACHINE_PASS)}
+    head, fields, rows = read_table(path_in(a, PLAN))
+    wanted = {q for r in tasks for q in split_ids(r.get("요구"))}
+    done, apart = [], []
+    for row in rows:
+        q = (row.get("요구 번호") or "").strip()
+        if q not in wanted or row.get("확인 주체") != "사람 체험" or str(row.get("결과") or "").startswith(("통과", "완료")):
+            continue
+        if needs_both(row) and q not in machine_ok:
+            apart.append(f"{q}(기계 시험 통과가 아직 없음)")
+        else:
+            row["확인 방법"] = "사람 체험"
+            row["결과"] = f"통과 · 증거 {evidence} · {now()} · 작업 단위 써 보기"
+            done.append(q)
+    if done:
+        write_table(path_in(a, PLAN), head, fields, rows)
+        auto_watch.remember(project, read_table(path_in(a, LEDGER))[2], done, split_ids)
+        print(f"같은 말씀으로 사람 체험 요구 {len(done)}개를 통과로 적었습니다: {' · '.join(done)}")
+    if apart:
+        print(f"따로 확인할 요구(이 말씀으로 적지 않음): {' · '.join(apart)}")
+    return done
 
 
 def cmd_skip(a):
@@ -766,6 +824,27 @@ def cmd_verify_output(a):
         print("알림: AI 시험으로 확인하는 요구인데 산출물에 시험 이름이 없습니다. 그 요구를 확인하는 시험 파일 이름(가능하면 시험 함수 이름까지)을 적어 다시 부르면, "
               "보고의 「기계가 확인함」 을 그 시험의 실행 기록으로 받칠 수 있습니다(1차 체험에서는 19개 가운데 0개였습니다 · report 가 이 수를 보입니다).")
     return 0
+
+
+def each_req(fn):
+    """요구 여러 개를 받는 명령(verify · done): 요구마다 같은 검사를 따로 거쳐 적는다. 하나만 주면 예전과 똑같다.
+    여럿이면 거절된 요구는 까닭을 요구 번호와 함께 알리고 나머지는 적는다(하나 때문에 모두 멈추면 몰아 부른 뜻이 없다) · 하나라도 거절되면 종료 코드 1."""
+    def run(a):
+        reqs = list(dict.fromkeys(a.req if isinstance(a.req, list) else [a.req]))
+        if len(reqs) == 1:
+            a.req = reqs[0]
+            return fn(a)
+        bad = []
+        for q in reqs:
+            try:
+                fn(argparse.Namespace(**{**vars(a), "req": q}))
+            except Stop as e:  # 오류를 사용자께 보일 글로 바꿔 돌려준다(삼키지 않음 · 요구마다 까닭을 알리고 종료 코드 1)
+                bad.append(q)
+                refuse(f"{q}: {e.why}", e.how)
+        if bad:
+            print(f"요구 {len(reqs)}개 가운데 {len(reqs) - len(bad)}개를 적었고, {len(bad)}개({' · '.join(bad)})는 위 까닭으로 적지 않았습니다.")
+        return 1 if bad else 0
+    return run
 
 
 def cmd_done(a):
@@ -964,6 +1043,8 @@ def cmd_test_run(a):
         print(f"시험이 통과했습니다(시험 통과 기록을 남겼습니다 · 올린 내용 {written[:8] or '비움'} · 지금 판 {head[:8] or '비움'}).")
         for note in notes:
             print(note)
+        if not narrowed and not record.get("새 코드 파일"):
+            restore_after_full_run(a.project, record["at"])
         if narrowed:
             print(f"알림: 시험 명령에 일부 시험만 고르는 깃발({' · '.join(narrowed)})이 있어 이 실행은 앞 작업까지 함께 본 것으로 세지 않습니다(작업의 끝 표시에 쓰이지 않음). project.json 의 test_command 에서 깃발을 빼야 합니다.")
         return 0
@@ -1876,7 +1957,7 @@ def main(argv=None):
     t.add_argument("tid")
     t.add_argument("state")
     v = sub.add_parser("verify", parents=[common])
-    v.add_argument("req")
+    v.add_argument("req", nargs="+")  # 같은 증거로 확인한 요구 여러 개를 한 번에(2026-12-10: 36개를 하나씩 부름)
     v.add_argument("--method", required=True)
     v.add_argument("--result", required=True)
     v.add_argument("--evidence", required=True)
@@ -1889,7 +1970,7 @@ def main(argv=None):
     sk.add_argument("req", nargs="+")  # 한 질문으로 여쭌 요구 여러 개를 한 번에
     sk.add_argument("--record", required=True)
     d = sub.add_parser("done", parents=[common])
-    d.add_argument("req")
+    d.add_argument("req", nargs="+")
     tf = sub.add_parser("test-first", parents=[common])
     tf.add_argument("tid")
     tf.add_argument("--log", required=True)
@@ -1982,7 +2063,7 @@ def main(argv=None):
         return 2
     if not os.path.isdir(a.project):
         return refuse("프로젝트 폴더를 찾지 못했습니다", "--project 에 적은 폴더 경로를 확인하십시오")
-    funcs = {"task": cmd_task, "verify": cmd_verify, "verify-output": cmd_verify_output,"skip": cmd_skip, "done": cmd_done, "test-first": cmd_test_first,
+    funcs = {"task": cmd_task, "verify": each_req(cmd_verify), "verify-output": cmd_verify_output,"skip": cmd_skip, "done": each_req(cmd_done), "test-first": cmd_test_first,
              "run-log": cmd_run_log, "user-trial": cmd_user_trial, "test-run": cmd_test_run, "report": cmd_report_plain, "check-tests": cmd_check_tests,
              "user-check": cmd_user_check, "round-report": cmd_round_report, "round-close": cmd_round_close,"goal-link": cmd_goal_link, "piece-result": cmd_piece_result,"goal-show": cmd_goal_show, "usability-run": cmd_usability_run, "usability-start": cmd_usability_start,"changed": cmd_changed, "recheck": cmd_recheck, "retract": cmd_retract, "all-done": cmd_all_done,
              "stuck": cmd_stuck, "unstick": cmd_unstick, "adopt": cmd_adopt, "cannot-verify": cmd_cannot_verify, "intake": cmd_intake, "usability-compare": cmd_usability_compare, "usability-question": cmd_usability_question, "notice": cmd_notice}

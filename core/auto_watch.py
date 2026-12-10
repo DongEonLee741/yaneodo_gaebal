@@ -21,7 +21,11 @@ MAX_FILES = 5000
 # G6a 중-4: 프레임워크 도구가 프로젝트 폴더에 스스로 쓰는 기록 · 안내 · 표(진행 · 연결 · 용어 · 결정 목록). 시험을 돌린 뒤 이 파일들이 생기거나 바뀌어도 시험 결과가 달라지지 않으므로 지문에서 뺀다.
 # shortcut: 이름 목록이라 새 도구가 새 기록 파일을 만들면 이 목록에 더해야 한다(test_final_g6a 가 알려진 이름만 확인함), 고칠 때 = 새 기록 파일을 더하는 작업에서
 TOOL_WRITTEN = ("목표연결.csv", "사용자확인목록.jsonl", "사용자확인안내.md", "기호검사기록.json", "용어소개.json", "주제표보임.json", "기술결정목록.md", "강제장치표.csv",
-                "말씀대조기록.jsonl", "짚어여쭘기록.jsonl", "앞답기록.jsonl")
+                "말씀대조기록.jsonl", "짚어여쭘기록.jsonl", "앞답기록.jsonl",
+                # 2026-12-10: 맡김.json 은 말씀마다 다시 쓰여 대화 한 번에 시험 판이 낡은 것이 됨 · 나머지는 절차 도구가 쓰는 명세 · 계획 · 기록 파일
+                "맡김.json", "구현차례.json", "명세판정기록.json", "실패요구목록.csv", "조각확인.jsonl", "뜻분류표.csv", "요구압축.json", "원문단위.json",
+                "원문추적표.csv", "작업단위설명.csv", "작업배정.csv", "체크리스트.csv")
+DOC_DIRS = ("memory", "핸드오프")  # 세션 기록 폴더: 시험 판 지문(version_print)에서만 뺀다 — 요구 재확인 감시는 문서도 산출물일 수 있어 그대로 본다
 
 
 def _fw_dir():
@@ -152,6 +156,8 @@ def version_print(project):
     """지금 판의 지문: 기록 파일을 뺀 프로젝트 파일 이름과 내용을 모두 합친 해시(저장 여부와 상관없이 지금 파일의 모습)."""
     h = hashlib.sha1()
     for f in project_files(project):
+        if f.split("/")[0] in DOC_DIRS or ("/" not in f and f.lower().endswith(".md")):  # 맨 위 문서 · 세션 기록은 시험 결과를 바꾸지 않는다
+            continue
         h.update(f.encode("utf-8"))
         h.update((digest(project, f) or "-").encode("ascii"))
     return h.hexdigest()

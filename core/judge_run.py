@@ -509,6 +509,8 @@ def run(project, round_name, only):
             cache_total += cached
             settle(rows)
     print(f"판정 통과 {counts[PASS]} · 실패 {counts[FAIL]} · 판정 못 함 {counts[UNJUDGED]} · 쓴 토큰 {used}(상한 {limit} · 캐시 읽기 {cache_total} 는 세지 않음)")
+    if counts[UNJUDGED]:  # 2026-12-10 ⑦: 흉내 화면으로 잴 수 없는 요구는 다시 판정해도 풀리지 않는다
+        print("판정 못 한 요구는 다시 판정받지 말고, 회차 끝 써 보기 목록에 넣어 사용자께 확인받습니다(받은 〔결정 N〕 으로 verify <요구> --method 사람 체험 --result 통과 --evidence 〔결정 N〕).")
     return 0
 
 

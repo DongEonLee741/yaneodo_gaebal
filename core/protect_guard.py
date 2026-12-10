@@ -1278,7 +1278,7 @@ def _analyze(text, base0, ctx):
             continue
         wrapper = c.get("wrapped_by")
         wrapper_ok = not wrapper or _safe(wrapper, [_unmask(w) for w in wrapper["words"]], base, ctx)
-        substitution = any(("$(" in w or "`" in w) and _touch(w, base, ctx) for w in words)  # 따옴표 안의 명령 치환은 실제로 실행된다
+        substitution = any(("$(" in w or "`" in w) and _touch(w, base, ctx) and not _subs_safe(w, base, ctx) for w in words)  # 따옴표 안의 명령 치환은 실제로 실행된다
         fed = last and (c.get("feeder") or (c.get("fed") and last_name in LISTERS))  # 보호 경로를 가리킨 앞 명령의 목록 · 결과를 받는 명령(xargs · 목록을 받는 파이프)
         if (found or fed) and not (_safe(c, words, base, ctx) and wrapper_ok and not substitution):
             hits.update({w: k for w, k in (found or last)})
@@ -1340,6 +1340,18 @@ def decide_shell(command, project, framework, cwd=None):
     what = f"{' · '.join(KIND_TEXT[k] for k in kinds)}을(를) 바꿀 수 있는 명령입니다(읽기 · 시험 실행 · 프레임워크 도구 실행이 아님): {shown}"
     return _blocked(project, "command", command, kinds, what, '{"command": "<이 명령 그대로>", "reason": "<말씀 · 날짜>"}',
                     amend="baseline" in kinds and any(os.path.basename(w) in BASELINE_FILES for w in hits))
+
+
+SUBST = re.compile(r"\$\(([^()]*)\)|`([^`]*)`")
+
+
+def _subs_safe(word, base, ctx):
+    """낱말 속 명령 치환($(…) · `…`)이 모두 쓰지 않는 명령(프레임워크 도구 실행 등)인가 — 안을 같은 검사로 다시 본다(2026-12-10 ⑧).
+    괄호가 겹쳐 안을 꺼내지 못하면 안전하다고 보지 않는다."""
+    inner = [a or b for a, b in SUBST.findall(word)]
+    if not inner or SUBST.sub("", word).count("$(") or SUBST.sub("", word).count("`"):
+        return False
+    return not any(_analyze(i, base, ctx) for i in inner)
 
 
 def shell_writes(command, project, framework, cwd=None, keep=()):
