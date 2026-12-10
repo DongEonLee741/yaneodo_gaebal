@@ -85,7 +85,7 @@ def append(project, text, judged=None, before=""):
             pass
     try:  # Plan-결정장부: 앞 답의 결정 요청에 이 말씀을 묶어 결정 장부에 적는다(말씀을 쌓는 길이 하나라 장부를 쓰는 길도 하나)
         import decision_ledger
-        decision_ledger.heard(project, n, text, before or "")
+        decision_ledger.heard(project, n, text, before or "", judged=judged)
     except Exception as _err:  # 못 써도 말씀은 쌓였다
         import error_log
         error_log.note_broken("spoken_log:append:ledger", _err, project)

@@ -25,6 +25,7 @@ CANCEL = re.compile(r"^\s*(?:결정\s*)?(\d[\d\s,，·、번과와및]*?)\s*(?:�
 AMEND = re.compile(r"^\s*(\d+)\s*번\s*(?:결정\s*)?(?:은|는)\s*(\S.*)$", re.S)
 CITE = re.compile(r"〔\s*결정\s*(\d+)\s*〕")
 FIRST = "(앞 답에 결정 요청 없음 · 사용자가 먼저 하신 말씀)"
+ASKING = re.compile(r"(?:[?？]|(?<!으)니까|까요|나요|는지요|냐)[\s.…」』)]*$")  # 판정이 없을 때 말씀 끝이 묻는 꼴(「…아닙니까」 · 「…되었나요.」 · 물음표) · 「다 봤으니까」 는 묻는 꼴이 아님
 QUESTION = re.compile(r"[?？][ \t」』)\]*]*$")
 ASK_HOW = ("답에 「결정 요청: <정하실 일 · 고를 것>」 줄을 넣어 한 번 여쭙고, 말씀을 받으면 말씀 훅이 장부에 적은 〔결정 N〕 을 --record 에 적습니다"
            "(결정 요청 줄에 이 일의 이름을 넣어야 이 일의 결정으로 받습니다)")
@@ -82,7 +83,7 @@ def sync(project):
     have = {r.get("말씀") for r in read(project)}  # 가장 큰 번호만 보면 중간에 빠진 말씀이 영영 안 들어간다(독립 검토 L2)
     for r in sorted(spoken_log.read(project), key=lambda x: x["n"]):
         if r["n"] not in have:
-            heard(project, r["n"], r.get("text", ""), spoken_log.before_of(project, r["n"]), at=r.get("at"))
+            heard(project, r["n"], r.get("text", ""), spoken_log.before_of(project, r["n"]), at=r.get("at"), judged=r.get("판정"))
 
 
 def _row(number, request, fields, said_n, text, status="유효", at=None):
@@ -96,8 +97,15 @@ def _row(number, request, fields, said_n, text, status="유효", at=None):
     return row
 
 
-def heard(project, said_n, text, before, at=None):
-    """말씀 훅이 말씀마다 부른다 → 이번에 적은 줄들. 취소 · 고침 말씀이면 그 결정에 줄을 더하고, 아니면 앞 답의 결정 요청마다 한 줄씩."""
+def answers(text, judged=None):
+    """이 말씀이 앞 답의 질문에 대한 답인가. 작은 AI 판정(answers_question)이 있으면 그것을, 없으면 말씀 끝이 묻는 꼴인지를 본다."""
+    if isinstance(judged, dict) and isinstance(judged.get("answers_question"), bool):
+        return judged["answers_question"]
+    return not ASKING.search(text)
+
+
+def heard(project, said_n, text, before, at=None, judged=None):
+    """말씀 훅이 말씀마다 부른다 → 이번에 적은 줄들. 취소 · 고침 말씀이면 그 결정에 줄을 더하고, 아니면 앞 답의 결정 요청마다 한 줄씩(답이 아닌 말씀은 먼저 하신 말씀으로 한 줄)."""
     if not isinstance(text, str) or not text.strip() or not said_n:
         return []
     text = spoken_log.redact(text.strip())
@@ -126,6 +134,8 @@ def heard(project, said_n, text, before, at=None):
         _append(project, row)
         return [row]
     number = max(now, default=0)
+    if asked and not answers(text, judged):  # 되물음 · 다른 이야기는 그 결정 요청의 답으로 묶지 않는다(2026-12-10: 「…아닙니까?」 가 「써 보셨는지」 의 답으로 적힘)
+        asked = []
     for request, fields in asked or [(FIRST, {})]:  # 묻지 않았는데 먼저 하신 말씀도 결정이다(되묻게 하지 않게 · 다른 일에 쓰는 것은 항목 · 시점 검사가 막음)
         number += 1
         row = _row(number, request, fields, said_n, text, at=at)
@@ -143,8 +153,7 @@ def receipt(rows):
     out = []
     if told:
         parts = [f"결정 {r['결정']}(요청 「{r['요청'][:80]}」 ← 「{r['원문'][:60]}」)" for r in told]
-        out.append("결정 장부에 적었습니다: " + " · ".join(parts) + ". 답 첫머리에 「결정 N 으로 적었습니다: 요청 → 말씀」 을 한 줄로 알리고, 틀렸으면 「N번 취소」 · 「N번은 …」 로 "
-                   "바로잡으실 수 있다고 함께 적습니다.")
+        out.append("결정 장부에 적었습니다: " + " · ".join(parts) + ". 답 첫머리에 「결정 N 으로 적었습니다: 요청 → 말씀」 을 한 줄로 알립니다(바로잡는 법을 덧붙여 사용자께 일을 넘기지 않습니다).")
     if quiet:
         parts = [f"결정 {r['결정']}" + ("(취소됨)" if r["상태"] == "취소" else "") for r in quiet]
         out.append("결정 장부에 조용히 적었습니다: " + " · ".join(parts) + ". 사용자께 따로 알리지 않습니다.")
