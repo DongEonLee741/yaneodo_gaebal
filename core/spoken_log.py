@@ -47,6 +47,11 @@ def redact(text):
     return _redact(text)
 
 
+def strip_reminders(text):
+    """말씀에 붙어 온 도구의 시스템 안내문(<system-reminder>…</system-reminder>)을 뺀 사용자 글(2026-12-10: 결정 원문에 MCP 안내문이 섞였다)."""
+    return re.sub(r"<system-reminder>.*?</system-reminder>", "", text, flags=re.S).strip()
+
+
 ITEM_ID = re.compile(r"[A-Z]{1,5}(?:-[A-Z]*\d+)+")  # 요구 · 작업 번호 꼴(REQ-28 · REQ-H08-35 · W-05 · T-3)
 
 

@@ -154,6 +154,7 @@ if __name__ == "__main__":
         if text.lstrip().startswith(("<task-notification>", "<agent-message", "<side-sessions-event>", "<ci-monitor-event>")):  # 버그 B-1 · 2026-12-06 보조 AI 보고(<agent-message …>)도 같은 자동 글이다: 백그라운드 작업 끝을 알리는 자동 글은 사용자 말씀이 아니라 말씀기록 · 판정 · 버그 신고 · 변경 요청 멈춤에 넣지 않는다
             sys.exit(0)
         import spoken_log
+        text = spoken_log.strip_reminders(text)
         if spoken_log.is_photo_only(text):  # 글 없이 사진만 보내신 말씀(2026-12-02 체험: 한 줄도 쌓이지 않아 써 본 기록으로 받지 못했다) — 표시 글로 쌓고, 뜻 판정 · 변경 요청 멈춤은 돌리지 않는다(판정할 글이 없다)
             number = spoken_log.append(PROJECT, spoken_log.PHOTO_ONLY)
             try:

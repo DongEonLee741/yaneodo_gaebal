@@ -19,7 +19,9 @@ FILE = "결정장부.jsonl"
 ASK = re.compile(r"^[ \t>*\-「]*결정 요청\s*[:：]」?[ \t]*(?!없음)(\S.*)$", re.M)
 BOX = re.compile(r"〔([^〔〕]*)〕[ \t]*$")
 AI_FIELDS = ("분류", "확인한 범위", "계기", record_fields.CHANGE)
-CANCEL = re.compile(r"^\s*(?:결정\s*)?(\d+)\s*번\s*(?:결정\s*)?(?:은|는)?\s*취소")  # 말씀 첫머리의 「N번 취소」 만(독립 검토 M1: 「주문 2번 취소 버튼」 이 결정 2 를 취소함)
+# 말씀 첫머리의 「N번 취소」 만(독립 검토 M1: 「주문 2번 취소 버튼」 이 결정 2 를 취소함) · 번호 여럿(「79번, 80번 취소」) · 「취소하지 마세요」 는 취소가 아님(2026-12-10)
+CANCEL = re.compile(r"^\s*(?:결정\s*)?(\d[\d\s,，·、번과와및]*?)\s*(?:결정\s*)?(?:은|는|도)?\s*(?:모두|다|전부)?\s*취소(?!\s*(?:하지|안|않|말))"
+                    r"(?:합니다|할게요|해\s*주세요|해\s*주십시오|하세요|해요|하구요|하고요|하고|요)?[\s.,!。]*")
 AMEND = re.compile(r"^\s*(\d+)\s*번\s*(?:결정\s*)?(?:은|는)\s*(\S.*)$", re.S)
 CITE = re.compile(r"〔\s*결정\s*(\d+)\s*〕")
 FIRST = "(앞 답에 결정 요청 없음 · 사용자가 먼저 하신 말씀)"
@@ -102,15 +104,20 @@ def heard(project, said_n, text, before, at=None):
     now = current(project)
     written = []
     asked = asks(before)
-    fixing = not asked  # 앞 답이 결정을 여쭈었으면 이 말씀은 그 답이다(「3번은 좋아요」 는 보기 3번을 고른 것 · 독립 검토 M1) — 취소 · 고침은 여쭘이 없을 때만 읽는다
-    for n in dict.fromkeys(int(x) for x in CANCEL.findall(text) if fixing):
-        if n in now:
-            old = now[n]
-            row = _row(n, old["요청"], {k: old[k] for k in old.get("AI 가 채운 칸", [])}, said_n, text, status="취소", at=at)
-            _append(project, row)
-            written.append(row)
-    if written:
-        return written
+    fixing = not asked  # 앞 답이 결정을 여쭈었으면 이 말씀은 그 답이다(「3번은 좋아요」 는 보기 3번을 고른 것 · 독립 검토 M1) — 고침은 여쭘이 없을 때만 읽는다
+    cancel = CANCEL.match(text)  # 취소는 「취소」 낱말이 있어 보기 고르기와 헷갈리지 않으니 여쭘이 있어도 읽는다(2026-12-10: AI 답은 거의 질문으로 끝나 취소가 막혔다)
+    if cancel:
+        for n in dict.fromkeys(int(x) for x in re.findall(r"\d+", cancel.group(1))):
+            if n in now:
+                old = now[n]
+                row = _row(n, old["요청"], {k: old[k] for k in old.get("AI 가 채운 칸", [])}, said_n, text, status="취소", at=at)
+                _append(project, row)
+                written.append(row)
+        rest = text[cancel.end():].strip()
+        if not rest:  # 취소만 하신 말씀은 새 결정(질문의 답 · 먼저 하신 말씀)으로 적지 않는다
+            return written
+        if not asked:
+            fixing = False  # 「79번 취소하고 이어서 하세요」 의 뒷말은 먼저 하신 말씀이지 고침이 아니다
     amend = AMEND.match(text) if fixing else None
     if amend and int(amend.group(1)) in now:
         old = now[int(amend.group(1))]
@@ -131,9 +138,17 @@ def receipt(rows):
     """말씀 훅이 AI 에게 넘기는 글(적은 결정을 답 첫머리에 알리게)."""
     if not rows:
         return ""
-    parts = [f"결정 {r['결정']}(요청 「{r['요청'][:80]}」 ← " + ("취소" if r["상태"] == "취소" else f"「{r['원문'][:60]}」") + ")" for r in rows]
-    return ("결정 장부에 적었습니다: " + " · ".join(parts) + ". 답 첫머리에 「결정 N 으로 적었습니다: 요청 → 말씀」 을 한 줄로 알리고, 틀렸으면 「N번 취소」 · 「N번은 …」 로 "
-            "바로잡으실 수 있다고 함께 적습니다. 이 결정을 쓰는 명령의 --record 에는 〔결정 N〕 을 적습니다.")
+    told = [r for r in rows if r["상태"] != "취소" and r["요청"] != FIRST]  # 여쭌 일의 답만 사용자께 알린다(먼저 하신 말씀 · 취소까지 알리면 「N번 취소」 안내가 매 답에 붙어 대화가 불어남 · 2026-12-10)
+    quiet = [r for r in rows if r not in told]
+    out = []
+    if told:
+        parts = [f"결정 {r['결정']}(요청 「{r['요청'][:80]}」 ← 「{r['원문'][:60]}」)" for r in told]
+        out.append("결정 장부에 적었습니다: " + " · ".join(parts) + ". 답 첫머리에 「결정 N 으로 적었습니다: 요청 → 말씀」 을 한 줄로 알리고, 틀렸으면 「N번 취소」 · 「N번은 …」 로 "
+                   "바로잡으실 수 있다고 함께 적습니다.")
+    if quiet:
+        parts = [f"결정 {r['결정']}" + ("(취소됨)" if r["상태"] == "취소" else "") for r in quiet]
+        out.append("결정 장부에 조용히 적었습니다: " + " · ".join(parts) + ". 사용자께 따로 알리지 않습니다.")
+    return " ".join(out) + " 이 결정을 쓰는 명령의 --record 에는 〔결정 N〕 을 적습니다."
 
 
 def _after(row, after_n, after_at, spoken):
